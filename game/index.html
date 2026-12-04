@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WORDWARDEN — spell to hold the gate</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #07332F; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: Verdana, Geneva, sans-serif;
+  }
+  canvas {
+    width: min(100vw, 1280px);
+    height: auto;
+    aspect-ratio: 1280 / 800;
+    display: block;
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.55);
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="800"></canvas>
+<noscript><p style="color:#F7E8C9;text-align:center">WORDWARDEN needs JavaScript — the gate cannot be held without it.</p></noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

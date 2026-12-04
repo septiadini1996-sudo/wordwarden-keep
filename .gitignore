@@ -1,0 +1,3 @@
+# The paintings before chroma-keying live here; the game ships the keyed art.
+raw-assets/
+node_modules/
