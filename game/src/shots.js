@@ -51,9 +51,19 @@ function stageCover(ui) {
   state.ink = 47;
   state.score = 1340;
   state.bestNight = 2;
-  state.stats = { volleys: 21, words: 21, longest: 'LANTERN', wardWords: 1, banished: 7, expired: 9 };
+  state.stats = { volleys: 21, words: 21, longest: 'LANTERN', wardWords: 1, banished: 7, expired: 9, ladders: 1, bestTier: 7 };
   setRoad(state, ['Q', 'U', 'E', 'L', 'L', 'A', 'R', 'T'], [0.1, 0.2, 0.05, 0.3, 0.55, 0.25, 0.7, 0.4]);
   setForge(state, 5);
+  // The ladder stands locked on QUELL at tier 5, and the forge has dealt
+  // its bonus letter at the road's end: QUELL + S climbs to QUELLS.
+  const bonus = { id: 907, letter: 'S', wild: false, bornAt: state.now, life: tileLifeMs(state), ladder: true };
+  state.tiles.push(bonus);
+  state.ladder = {
+    word: 'QUELL', tier: 5,
+    tileIds: state.forge.map((f) => f.tileId),
+    chain: ['QUELL'],
+    bonusTileId: bonus.id,
+  };
   state.enemies = [enemy('imp', 3, 901), enemy('wraith', 5, 905), enemy('hound', 7, 902), enemy('brute', 10, 903)];
   state.creepIn = 9000;
   ui.detailTileId = state.tiles[0].id;
@@ -69,7 +79,7 @@ function stageEvent(ui) {
   state.ink = 63;
   state.score = 940;
   state.bestNight = 1;
-  state.stats = { volleys: 14, words: 14, longest: 'EMBER', wardWords: 1, banished: 4, expired: 6 };
+  state.stats = { volleys: 14, words: 14, longest: 'EMBER', wardWords: 1, banished: 4, expired: 6, ladders: 0, bestTier: 0 };
   setRoad(state, ['E', 'M', 'B', 'E', 'R', 'S', 'T', 'A'], [0.2, 0.1, 0.35, 0.5, 0.15, 0.6, 0.3, 0.45]);
   state.enemies = [enemy('hound', 8, 904)];
   state.event = EVENTS.find((e) => e.id === 'stray-lantern');
@@ -87,7 +97,7 @@ function stageShop(ui) {
   state.ink = 86;
   state.score = 940;
   state.bestNight = 1;
-  state.stats = { volleys: 14, words: 14, longest: 'EMBER', wardWords: 1, banished: 4, expired: 6 };
+  state.stats = { volleys: 14, words: 14, longest: 'EMBER', wardWords: 1, banished: 4, expired: 6, ladders: 0, bestTier: 0 };
   state.upgrades.gilded = true;
   setRoad(state, ['S', 'T', 'I', 'N', 'G', 'A', 'L', 'E'], [0.15, 0.3, 0.1, 0.5, 0.25, 0.6, 0.35, 0.2]);
   state.enemies = [];

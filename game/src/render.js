@@ -7,6 +7,7 @@
 
 import { forgeWord, forgePower, letterValue, tileLifeMs, TRACK_FAR, NIGHTS, WAVES_PER_NIGHT, GATE_MAX, WARD_BONUS } from './logic.js';
 import { isWord, WORD_COUNT } from './dictionary.js';
+import { LADDER_TIERS, LADDER_CHAIN, ladderMult } from './ladder.js';
 import { EVENTS } from './events.js';
 import { WARDENS } from './wardens.js';
 import { SHOP_ITEMS } from './shop.js';
@@ -55,10 +56,10 @@ function inside(r, x, y) {
 export function regions(state, ui) {
   const out = { tiles: [], wardenCards: [], eventChoices: [], shopCards: [] };
   if (ui.screen === 'menu') {
-    out.play = rect(490, 238, 300, 54);
-    out.howto = rect(490, 306, 300, 44);
+    out.play = rect(490, 220, 300, 54);
+    out.howto = rect(490, 288, 300, 44);
     if (ui.showHowto) out.closeHowto = rect(540, 648, 200, 44);
-    WARDENS.forEach((w, i) => out.wardenCards.push({ id: w.id, rect: rect(190 + i * 310, 418, 290, 150) }));
+    WARDENS.forEach((w, i) => out.wardenCards.push({ id: w.id, rect: rect(190 + i * 310, 448, 290, 150) }));
     return out;
   }
   if (!state) return out;
@@ -75,15 +76,16 @@ export function regions(state, ui) {
     out.playAgain = rect(490, 668, 300, 50);
     return out;
   }
-  out.volley = rect(1012, 570, 148, 56);
-  out.undo = rect(1172, 570, 84, 56);
-  out.shuffle = rect(1012, 632, 244, 22);
+  out.volley = rect(1012, 566, 148, 52);
+  out.climb = rect(1172, 566, 84, 52);
+  out.undo = rect(1172, 626, 84, 26);
+  out.shuffle = rect(1012, 626, 148, 26);
   state.tiles.forEach((t, i) => out.tiles.push({ id: t.id, rect: rect(226 + i * 104, 656, 92, 96) }));
   return out;
 }
 
 export function hitTest(regs, x, y) {
-  for (const key of ['play', 'howto', 'closeHowto', 'volley', 'undo', 'shuffle', 'begin', 'playAgain']) {
+  for (const key of ['play', 'howto', 'closeHowto', 'volley', 'climb', 'undo', 'shuffle', 'begin', 'playAgain']) {
     if (regs[key] && inside(regs[key], x, y)) return { kind: key };
   }
   for (const t of regs.tiles ?? []) if (inside(t.rect, x, y)) return { kind: 'tile', id: t.id };
@@ -429,7 +431,7 @@ function drawLetterCard(ctx, state, ui) {
   text(ctx, tile.wild ? 'WILD TILE' : `LETTER ${tile.letter} — rarity ${value}`, 1040, 396, { font: `bold 15px ${SANS}`, color: INK.cream });
   const forged = state.forge.some((f) => f.tileId === tile.id);
   const leftSec = Math.max(0, Math.ceil((tile.life - (state.now - tile.bornAt)) / 1000));
-  text(ctx, forged ? 'held safe in the forge' : `road age: ${leftSec}s of ${Math.round(tile.life / 1000)}s left`, 1040, 420, { font: `12px ${SANS}`, color: '#CBB98F' });
+  text(ctx, forged ? 'held safe in the forge' : tile.ladder ? 'the ladder letter — it never fades' : `road age: ${leftSec}s of ${Math.round(tile.life / 1000)}s left`, 1040, 420, { font: `12px ${SANS}`, color: '#CBB98F' });
   text(ctx, 'TAP in order — ENTER fires it', 1040, 444, { font: `italic 12px ${SERIF}`, color: INK.teal });
 }
 
@@ -453,13 +455,19 @@ function drawForge(ctx, state) {
   const { rarity, value, push } = forgePower(state);
   if (word.length > 0) {
     const isWard = state.wardWord && word.toLowerCase() === state.wardWord && !state.wardDone;
-    const formula = `${word} = ${word.length} letters × rarity ${rarity} = ${value} VOLLEY · PUSH ${push}`;
-    text(ctx, formula, 600, 596, { font: `bold 17px ${SERIF}`, color: INK.gold, align: 'center' });
+    const lad = state.ladder;
+    const onLadder = lad && word === lad.word;
+    const formula = onLadder
+      ? `${word} = ${word.length} letters × rarity ${rarity} = ${value} · LADDER TIER ${lad.tier} ×${ladderMult(lad.tier)} = ${value * ladderMult(lad.tier)} VOLLEY · PUSH ${push}`
+      : `${word} = ${word.length} letters × rarity ${rarity} = ${value} VOLLEY · PUSH ${push}`;
+    text(ctx, formula, 600, 596, { font: `bold ${onLadder ? 15 : 17}px ${SERIF}`, color: INK.gold, align: 'center' });
     let verdict;
     let color = INK.teal;
     if (isWard) { verdict = 'THE WARD WORD — fire for +120 and a full pushback!'; color = INK.ember; }
+    else if (onLadder) { verdict = `the ladder: ${lad.chain.join(' → ')} — add ONE letter and climb (CLIMB ↑), or fire at ×${ladderMult(lad.tier)}`; color = INK.ember; }
+    else if (lad) { verdict = `the ladder stands on ${lad.word} at tier ${lad.tier} (×${ladderMult(lad.tier)}) — restore its letters exactly`; color = INK.gold; }
     else if (word.length < 3) verdict = 'a volley needs 3 or more letters';
-    else if (isWord(word)) verdict = `${word} is in the Ward Book — fire when ready`;
+    else if (isWord(word)) verdict = `${word} is in the Ward Book — fire, or lock it on the Word Ladder (CLIMB ↑)`;
     else { verdict = `${word} is NOT IN THE WARD BOOK`; color = INK.red; }
     text(ctx, verdict, 600, 622, { font: `italic 13px ${SERIF}`, color, align: 'center' });
   } else {
@@ -473,13 +481,18 @@ function drawForge(ctx, state) {
   rr(ctx, regs.volley.x, regs.volley.y, regs.volley.w, regs.volley.h, 10);
   ctx.fillStyle = INK.gold;
   ctx.fill();
-  text(ctx, 'VOLLEY ⏎', regs.volley.x + regs.volley.w / 2, regs.volley.y + 37, { font: `bold 18px ${SANS}`, color: '#2A1E12', align: 'center' });
-  rr(ctx, regs.undo.x, regs.undo.y, regs.undo.w, regs.undo.h, 10);
+  text(ctx, 'VOLLEY ⏎', regs.volley.x + regs.volley.w / 2, regs.volley.y + 34, { font: `bold 17px ${SANS}`, color: '#2A1E12', align: 'center' });
+  const climbReady = state.ladder !== null || state.forge.length >= 3;
+  rr(ctx, regs.climb.x, regs.climb.y, regs.climb.w, regs.climb.h, 10);
+  if (climbReady) { ctx.fillStyle = INK.ember; ctx.fill(); }
+  else { ctx.strokeStyle = INK.teal; ctx.lineWidth = 2; ctx.stroke(); }
+  text(ctx, 'CLIMB ↑', regs.climb.x + regs.climb.w / 2, regs.climb.y + 32, { font: `bold 14px ${SANS}`, color: climbReady ? '#2A1E12' : INK.teal, align: 'center' });
+  rr(ctx, regs.undo.x, regs.undo.y, regs.undo.w, regs.undo.h, 8);
   ctx.strokeStyle = INK.teal;
   ctx.lineWidth = 2;
   ctx.stroke();
-  text(ctx, 'UNDO', regs.undo.x + regs.undo.w / 2, regs.undo.y + 36, { font: `bold 15px ${SANS}`, color: INK.teal, align: 'center' });
-  text(ctx, 'SHUFFLE the road — 5 ink (S)', regs.shuffle.x + regs.shuffle.w / 2, regs.shuffle.y + 16, { font: `12px ${SANS}`, color: '#8FAE9F', align: 'center' });
+  text(ctx, 'UNDO', regs.undo.x + regs.undo.w / 2, regs.undo.y + 17, { font: `bold 11px ${SANS}`, color: INK.teal, align: 'center' });
+  text(ctx, 'SHUFFLE — 5 ink (S)', regs.shuffle.x + regs.shuffle.w / 2, regs.shuffle.y + 17, { font: `11px ${SANS}`, color: '#8FAE9F', align: 'center' });
   ctx.restore();
 }
 
@@ -506,13 +519,21 @@ function drawRoad(ctx, state) {
     ctx.fillStyle = INK.teal;
     ctx.fill();
     text(ctx, tile.wild ? '★' : String(letterValue(state, tile.letter)), x + 78, y + 17, { font: `bold 12px ${SANS}`, color: '#07332F', align: 'center' });
-    // Age bar.
-    const frac = Math.max(0, 1 - (state.now - tile.bornAt) / tile.life);
+    // The ladder's bonus letter wears a gold +1 at the tile's brow.
+    if (tile.ladder) {
+      ctx.beginPath();
+      ctx.arc(x + 46, y + 12, 10, 0, Math.PI * 2);
+      ctx.fillStyle = INK.gold;
+      ctx.fill();
+      text(ctx, '+1', x + 46, y + 16, { font: `bold 9px ${SANS}`, color: '#2A1E12', align: 'center' });
+    }
+    // Age bar — the ladder letter never fades, so its bar stays full gold.
+    const frac = tile.ladder ? 1 : Math.max(0, 1 - (state.now - tile.bornAt) / tile.life);
     rr(ctx, x + 6, y + 82, 80, 7, 3);
     ctx.fillStyle = 'rgba(247,232,201,0.25)';
     ctx.fill();
     rr(ctx, x + 6, y + 82, Math.max(4, 80 * frac), 7, 3);
-    ctx.fillStyle = frac < 0.25 ? INK.red : INK.teal;
+    ctx.fillStyle = tile.ladder ? INK.gold : frac < 0.25 ? INK.red : INK.teal;
     ctx.fill();
     ctx.restore();
   });
@@ -532,7 +553,7 @@ function drawFooter(ctx, state, ui) {
     if (i < state.wave) { ctx.fillStyle = INK.ember; ctx.fill(); }
     else { ctx.strokeStyle = '#8FAE9F'; ctx.lineWidth = 1.5; ctx.stroke(); }
   }
-  text(ctx, 'CLICK or TYPE letters · ENTER volley · ⌫ undo · S shuffle', VIEW.W - 16, 788, { font: `12px ${SANS}`, color: '#8FAE9F', align: 'right' });
+  text(ctx, 'CLICK or TYPE letters · ENTER volley · ↑ climb the ladder · ⌫ undo · S shuffle', VIEW.W - 16, 788, { font: `12px ${SANS}`, color: '#8FAE9F', align: 'right' });
   ctx.restore();
 }
 
@@ -557,12 +578,33 @@ function drawBackdropFull(ctx) {
   ctx.fillRect(0, 0, VIEW.W, VIEW.H);
 }
 
+/** The ladder's table on the menu: every rung from three letters to
+ *  nine, its multiplier, and how many words of the book stand on it —
+ *  with one true chain climbed across the top. */
+function drawMenuLadder(ctx) {
+  panel(ctx, 190, 344, 900, 62, 'rgba(10,61,54,0.92)');
+  text(ctx, 'THE WORD LADDER — KEEP EVERY LETTER, ADD ONE MORE', 214, 366, { font: `bold 13px ${SERIF}`, color: INK.gold });
+  text(ctx, LADDER_CHAIN.map((w) => w.toUpperCase()).join(' → '), 1066, 366, { font: `italic 11px ${SERIF}`, color: INK.cream, align: 'right' });
+  ctx.save();
+  LADDER_TIERS.forEach(({ tier, words }, i) => {
+    const x = 214 + i * 124;
+    rr(ctx, x, 376, 116, 24, 6);
+    ctx.fillStyle = 'rgba(247,232,201,0.10)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = INK.panelEdge;
+    ctx.stroke();
+    text(ctx, `${tier} · ×${ladderMult(tier)} · ${words.toLocaleString('en-US')}`, x + 58, 392, { font: `bold 10px ${SANS}`, color: INK.cream, align: 'center' });
+  });
+  ctx.restore();
+}
+
 function drawMenu(ctx, ui) {
   drawBackdropFull(ctx);
-  text(ctx, 'WORDWARDEN', VIEW.W / 2, 128, { font: `92px ${SERIF}`, color: INK.gold, align: 'center' });
-  text(ctx, 'S P E L L   T O   H O L D   T H E   G A T E', VIEW.W / 2, 168, { font: `bold 19px ${SANS}`, color: INK.cream, align: 'center' });
-  text(ctx, 'EVERY WORD IS A VOLLEY — LENGTH IS AMMUNITION', VIEW.W / 2, 200, { font: `italic 16px ${SERIF}`, color: INK.teal, align: 'center' });
-  text(ctx, `THE WARD BOOK HOLDS ${WORD_COUNT} WORDS · ${NIGHTS} NIGHTS · ${NIGHTS * WAVES_PER_NIGHT} WAVES · ${EVENTS.length} FATES · 5 MARKET WARES · 4 HORDE KINDS`, VIEW.W / 2, 226, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
+  text(ctx, 'WORDWARDEN', VIEW.W / 2, 112, { font: `92px ${SERIF}`, color: INK.gold, align: 'center' });
+  text(ctx, 'S P E L L   T O   H O L D   T H E   G A T E', VIEW.W / 2, 150, { font: `bold 19px ${SANS}`, color: INK.cream, align: 'center' });
+  text(ctx, 'EVERY WORD IS A VOLLEY — LENGTH IS AMMUNITION', VIEW.W / 2, 184, { font: `italic 16px ${SERIF}`, color: INK.teal, align: 'center' });
+  text(ctx, `THE WARD BOOK HOLDS ${WORD_COUNT} WORDS · THE LADDER CLIMBS 3→9 FOR ×1–×21 · ${NIGHTS} NIGHTS · ${NIGHTS * WAVES_PER_NIGHT} WAVES · ${EVENTS.length} FATES · 5 MARKET WARES · 4 HORDE KINDS`, VIEW.W / 2, 208, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
   const regs = regions(null, ui);
   ctx.save();
   rr(ctx, regs.play.x, regs.play.y, regs.play.w, regs.play.h, 10);
@@ -575,10 +617,11 @@ function drawMenu(ctx, ui) {
   ctx.stroke();
   text(ctx, 'HOW TO PLAY', VIEW.W / 2, regs.howto.y + 29, { font: `bold 15px ${SANS}`, color: INK.teal, align: 'center' });
   ctx.restore();
-  text(ctx, 'CHOOSE YOUR WARDEN', VIEW.W / 2, 396, { font: `bold 16px ${SERIF}`, color: INK.gold, align: 'center' });
+  drawMenuLadder(ctx);
+  text(ctx, 'CHOOSE YOUR WARDEN', VIEW.W / 2, 430, { font: `bold 16px ${SERIF}`, color: INK.gold, align: 'center' });
   WARDENS.forEach((w, i) => {
     const x = 190 + i * 310;
-    const y = 418;
+    const y = 448;
     panel(ctx, x, y, 290, 150, 'rgba(10,61,54,0.92)');
     if (ui.wardenChoice === w.id) {
       rr(ctx, x - 4, y - 4, 298, 158, 14);
@@ -591,14 +634,14 @@ function drawMenu(ctx, ui) {
     text(ctx, `${w.name} · ${w.title}`, x + 145, y + 118, { font: `bold 14px ${SANS}`, color: INK.cream, align: 'center' });
     text(ctx, w.trait, x + 145, y + 138, { font: `11px ${SANS}`, color: '#CBB98F', align: 'center' });
   });
-  panel(ctx, 190, 592, 900, 108, 'rgba(10,61,54,0.92)');
-  text(ctx, 'HOW IT WORKS', 214, 622, { font: `bold 14px ${SERIF}`, color: INK.gold });
+  panel(ctx, 190, 622, 900, 108, 'rgba(10,61,54,0.92)');
+  text(ctx, 'HOW IT WORKS', 214, 652, { font: `bold 14px ${SERIF}`, color: INK.gold });
   ctx.save();
   ctx.font = `13px ${SANS}`;
-  wrap(ctx, 'Forge words from the letter road and fire them: a word pushes the whole horde back by its length and rarity. Letters fade as they age — every faded tile and every few breaths, the horde steps closer. Spell the Ward Word exactly for +120 and a full pushback. Survive 7 nights of 6 waves; if the gate\'s integrity reaches zero, the night road takes the valley.', 214, 646, 852, 19, { font: `13px ${SANS}`, color: INK.cream });
+  wrap(ctx, 'Forge words from the letter road and fire them: a word pushes the whole horde back by its length and rarity. Letters fade as they age — every faded tile and every few breaths, the horde steps closer. Spell the Ward Word exactly for +120 and a full pushback. Survive 7 nights of 6 waves; if the gate\'s integrity reaches zero, the night road takes the valley.', 214, 676, 852, 19, { font: `13px ${SANS}`, color: INK.cream });
   ctx.restore();
-  text(ctx, 'CLICK or TYPE letters · ENTER fires the volley · ⌫ undo · S shuffles the road for 5 ink', VIEW.W / 2, 724, { font: `12px ${SANS}`, color: '#CBB98F', align: 'center' });
-  text(ctx, `BEST NIGHT ${ui.best.night} · BEST SCORE ${ui.best.score}`, VIEW.W / 2, 748, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
+  text(ctx, 'CLICK or TYPE letters · ENTER fires the volley · ↑ climbs the Word Ladder · ⌫ undo · S shuffles the road for 5 ink', VIEW.W / 2, 748, { font: `12px ${SANS}`, color: '#CBB98F', align: 'center' });
+  text(ctx, `BEST NIGHT ${ui.best.night} · BEST SCORE ${ui.best.score}`, VIEW.W / 2, 772, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
   if (ui.showHowto) drawHowto(ctx, ui);
 }
 
@@ -612,10 +655,11 @@ function drawHowto(ctx, ui) {
   const lines = [
     ['THE ROAD', 'Eight letter tiles wait on the road. Each shows its order, its rarity and its age bar. When a tile fades away, the horde steps closer — use letters or lose ground.'],
     ['THE FORGE', 'Click tiles (or type letters) to lay a word on the forge. A volley scores letters × rarity and pushes every enemy back 1 + rarity ÷ 8 steps. Words must live in the Ward Book; anything else is turned away.'],
+    ['THE WORD LADDER', 'Lock a forged word on the ladder and the forge deals one extra letter. Keep every letter, add that one, and climb rung by rung to nine letters — the rung you fire from multiplies the volley: ×1 at three letters, ×2, ×3, ×5, ×8, ×13, up to ×21 at nine.'],
     ['THE WARD WORD', 'Each night one word is warded. Its letters drip onto the road all night. Spell it exactly: +120 score and every enemy is driven back to the ridge.'],
     ['THE HORDE', 'Imps, hounds and pale wraiths cost the gate 1 integrity, brutes 2. Enemies pushed past the ridge are banished for +25. The horde also creeps one step every few seconds.'],
     ['THE NIGHTS', 'Seven nights, six waves each. Between nights: a choice card with two fates, then the Dawn Market — ink buys golden letters, slower fades, gate timber and more.'],
-    ['CONTROLS', 'Click or type letters · ENTER fires the volley · Backspace undoes · S shuffles the road for 5 ink.'],
+    ['CONTROLS', 'Click or type letters · ENTER fires the volley · ↑ or CLIMB climbs the Word Ladder · Backspace undoes · S shuffles the road for 5 ink.'],
   ];
   let y = 178;
   ctx.save();

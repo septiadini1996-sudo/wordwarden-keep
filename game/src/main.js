@@ -3,7 +3,7 @@
 // clicks, keys and elapsed milliseconds, and paints what render.js draws.
 
 import {
-  createRun, tick, tapTile, typeLetter, undoForge, volley, shuffleRoad,
+  createRun, tick, tapTile, typeLetter, undoForge, volley, climbLadder, shuffleRoad,
   applyEventChoice, buy, beginNextNight,
 } from './logic.js';
 import { createUi, draw, regions, hitTest, VIEW } from './render.js';
@@ -59,6 +59,7 @@ canvas.addEventListener('click', (event) => {
   if (hit.kind === 'tile') {
     if (tapTile(state, hit.id)) ui.detailTileId = hit.id;
   } else if (hit.kind === 'volley') volley(state);
+  else if (hit.kind === 'climb') climbLadder(state);
   else if (hit.kind === 'undo') undoForge(state);
   else if (hit.kind === 'shuffle') shuffleRoad(state);
   else if (hit.kind === 'event') applyEventChoice(state, hit.index);
@@ -93,6 +94,7 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (key === 'S' && !event.ctrlKey && !event.metaKey) shuffleRoad(state);
+  else if (key === 'ArrowUp') { climbLadder(state); event.preventDefault(); }
   else if (/^[a-zA-Z]$/.test(key)) typeLetter(state, key);
   else if (key === 'Enter') volley(state);
   else if (key === 'Backspace') { undoForge(state); event.preventDefault(); }

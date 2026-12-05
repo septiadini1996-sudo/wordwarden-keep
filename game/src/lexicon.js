@@ -42,3 +42,25 @@ export function lexHas(word) {
   }
   return false;
 }
+
+/** Every word in the Great Lexicon, in its sorted order: the front-coded
+ *  blob decoded entry by entry (a block head always restarts from an
+ *  empty prefix, so one pass rebuilds the whole list). The Word Ladder's
+ *  census counts the forge's words from this — no number is estimated. */
+export function* lexWords() {
+  let current = '';
+  let pos = 0;
+  while (pos < LEX_BLOB.length) {
+    const shared = LEX_BLOB.charCodeAt(pos) - 48;
+    pos++;
+    let suffix = '';
+    while (pos < LEX_BLOB.length) {
+      const c = LEX_BLOB.charCodeAt(pos);
+      if (c >= 48 && c <= 57) break;
+      suffix += LEX_BLOB[pos];
+      pos++;
+    }
+    current = current.slice(0, shared) + suffix;
+    yield current;
+  }
+}

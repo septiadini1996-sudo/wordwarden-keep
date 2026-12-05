@@ -5,10 +5,12 @@
 
 import assert from 'node:assert/strict';
 import {
-  createRun, tick, typeLetter, volley, shuffleRoad, applyEventChoice,
-  buy, beginNextNight, forgePower, letterValue, tileLifeMs, snapshot,
+  createRun, tick, typeLetter, tapTile, clearForge, undoForge, volley, climbLadder,
+  shuffleRoad, applyEventChoice, buy, beginNextNight, forgePower, letterValue,
+  tileLifeMs, snapshot,
 } from './game/src/logic.js';
 import { isWord, WORD_COUNT, WORD_SET } from './game/src/dictionary.js';
+import { LADDER_MULT, LADDER_TIERS, LADDER_CHAIN, ladderCensus, ladderMult } from './game/src/ladder.js';
 import { rarityOf } from './game/src/letters.js';
 
 let passed = 0;
@@ -86,6 +88,155 @@ check('the Ward Word pays +120 and drives the horde to the ridge', () => {
   assert.equal(state.enemies.some((e) => e.id === 999), false);
   assert.equal(state.stats.banished, 1);
   assert.equal(state.wave, 2);
+});
+
+// ---------------------------------------------------------- the Word Ladder
+function setRoad(state, letters) {
+  state.tiles = state.tiles.map((t, i) => ({ ...t, letter: letters[i % letters.length], wild: false }));
+}
+
+/** Spell a word on the forge from the road's own tiles, in word order. */
+function spell(state, word) {
+  clearForge(state);
+  for (const ch of word) {
+    const usedIds = new Set(state.forge.map((f) => f.tileId));
+    const tile = state.tiles.find((t) => !usedIds.has(t.id) && !t.wild && t.letter === ch);
+    assert.ok(tile, `no road tile can stand for ${ch} in ${word}`);
+    assert.equal(tapTile(state, tile.id), true);
+  }
+}
+
+check('the ladder census recounts the printed tiers word for word', () => {
+  assert.deepEqual(ladderCensus(), LADDER_TIERS.map((t) => t.words));
+  const total = LADDER_TIERS.reduce((sum, t) => sum + t.words, 0);
+  assert.equal(total, WORD_COUNT, `tiers sum to ${total}, the forge accepts ${WORD_COUNT}`);
+  assert.deepEqual(LADDER_TIERS.map((t) => ladderMult(t.tier)), [1, 2, 3, 5, 8, 13, 21]);
+  assert.equal(LADDER_MULT[9], 21);
+});
+
+check('the printed ladder chain is true: every rung a word, every step one letter more', () => {
+  assert.deepEqual(LADDER_CHAIN.map((w) => w.length), [3, 4, 5, 6, 7, 8, 9]);
+  for (const w of LADDER_CHAIN) assert.equal(isWord(w), true, `${w} must stand in the book`);
+  for (let i = 1; i < LADDER_CHAIN.length; i++) {
+    const rest = [...LADDER_CHAIN[i]];
+    for (const ch of LADDER_CHAIN[i - 1]) {
+      const j = rest.indexOf(ch);
+      assert.ok(j >= 0, `${LADDER_CHAIN[i]} must keep every letter of ${LADDER_CHAIN[i - 1]}`);
+      rest.splice(j, 1);
+    }
+    assert.equal(rest.length, 1, `${LADDER_CHAIN[i]} must add exactly one letter`);
+  }
+});
+
+check('locking a word deals ONE bonus letter to the road, exempt in the tile count', () => {
+  const state = createRun({ seed: 9, warden: 'bram' });
+  setRoad(state, ['E', 'A', 'R', 'G', 'T', 'I', 'N', 'X']);
+  spell(state, 'EAR');
+  assert.equal(climbLadder(state), true);
+  assert.equal(state.ladder.word, 'EAR');
+  assert.equal(state.ladder.tier, 3);
+  assert.equal(state.tiles.length, 9, 'the road holds eight letters plus the ladder tile');
+  assert.equal(state.tiles.filter((t) => t.ladder).length, 1);
+  assert.equal(state.ladder.bonusTileId, state.tiles.find((t) => t.ladder).id);
+});
+
+check('a ladder climbs EAR to GRANITE rung by rung and fires at exactly x8', () => {
+  const state = createRun({ seed: 9, warden: 'bram' });
+  state.wardWord = 'lantern'; // keep the Ward Word out of this volley's pay
+  setRoad(state, ['E', 'A', 'R', 'G', 'T', 'I', 'N', 'X']);
+  spell(state, 'EAR');
+  assert.equal(climbLadder(state), true);
+  for (const next of ['GEAR', 'TARGE', 'GAITER', 'GRANITE']) {
+    spell(state, next);
+    assert.equal(climbLadder(state), true, `climb to ${next}`);
+  }
+  assert.deepEqual(state.ladder.chain, ['EAR', 'GEAR', 'TARGE', 'GAITER', 'GRANITE']);
+  assert.equal(state.ladder.tier, 7);
+  state.enemies = [];
+  const scoreBefore = state.score;
+  const inkBefore = state.ink;
+  assert.equal(volley(state), true);
+  // GRANITE under Bram: rarity G2+R1+A1+N1+I1+T1+E1 = 8, value 7 x 8 = 56, tier 7 pays x8.
+  assert.equal(state.score - scoreBefore, 56 * 8);
+  assert.equal(state.ink - inkBefore, Math.round(56 / 10), 'ink still rides on the unclimbed value');
+  assert.equal(state.stats.ladders, 1);
+  assert.equal(state.stats.bestTier, 7);
+  assert.equal(state.ladder, null);
+  assert.equal(state.tiles.length, 8, 'the road is eight letters again');
+  assert.equal(state.tiles.some((t) => t.ladder), false);
+});
+
+check('a climb to a non-word is refused and the ladder keeps its rung', () => {
+  const state = createRun({ seed: 9, warden: 'bram' });
+  setRoad(state, ['E', 'A', 'R', 'G', 'T', 'I', 'N', 'X']);
+  spell(state, 'EAR');
+  assert.equal(climbLadder(state), true);
+  spell(state, 'EARX');
+  assert.equal(climbLadder(state), false);
+  assert.equal(state.ladder.tier, 3);
+  assert.equal(state.ladder.word, 'EAR');
+});
+
+check('swapping a locked tile for its twin breaks the climb, and a half-climb cannot fire', () => {
+  const state = createRun({ seed: 9, warden: 'bram' });
+  setRoad(state, ['E', 'A', 'R', 'G', 'T', 'I', 'N', 'E']); // two E tiles: index 0 and 7
+  spell(state, 'EAR'); // takes the FIRST E, index 0
+  assert.equal(climbLadder(state), true);
+  const lockedE = state.ladder.tileIds[0];
+  clearForge(state);
+  const twinE = state.tiles[7];
+  assert.notEqual(twinE.id, lockedE);
+  for (const tile of [twinE, state.tiles[1], state.tiles[2], state.tiles[3]]) {
+    assert.equal(tapTile(state, tile.id), true);
+  }
+  assert.equal(climbLadder(state), false, 'the ladder demands its own tiles, not their twins');
+  // Restore the true letters plus one more, unclimbed: the volley must refuse.
+  spell(state, 'GEAR');
+  const scoreBefore = state.score;
+  assert.equal(volley(state), false);
+  assert.equal(state.score, scoreBefore);
+});
+
+check('tier 9 pays x21 exactly, and the ladder tops out there', () => {
+  const state = createRun({ seed: 9, warden: 'bram' });
+  state.wardWord = 'lantern';
+  setRoad(state, ['R', 'E', 'S', 'E', 'A', 'T', 'I', 'N']);
+  spell(state, 'EAR');
+  assert.equal(climbLadder(state), true); // deals the bonus tile
+  const bonus = state.tiles.find((t) => t.ladder);
+  bonus.letter = 'G'; // the ninth letter this ladder needs
+  spell(state, 'RESEATING');
+  state.ladder = {
+    word: 'RESEATING', tier: 9,
+    tileIds: state.forge.map((f) => f.tileId),
+    chain: ['RESEATING'], bonusTileId: bonus.id,
+  };
+  assert.equal(climbLadder(state), false, 'no rung stands above nine letters');
+  state.enemies = [];
+  const before = state.score;
+  assert.equal(volley(state), true);
+  // RESEATING under Bram: rarity 1+1+1+1+1+1+1+1+2 = 10, value 9 x 10 = 90, tier 9 pays x21.
+  assert.equal(state.score - before, 90 * 21);
+  assert.equal(state.stats.bestTier, 9);
+});
+
+check('the bonus letter never fades, but a faded ladder letter brings the ladder down', () => {
+  const state = createRun({ seed: 5, warden: 'mira' });
+  state.enemies = [];
+  setRoad(state, ['E', 'A', 'R', 'G', 'T', 'I', 'N', 'X']);
+  spell(state, 'EAR');
+  assert.equal(climbLadder(state), true);
+  const bonusId = state.ladder.bonusTileId;
+  tick(state, 20000); // past every tile's 16-second life
+  assert.ok(state.tiles.some((t) => t.id === bonusId), 'the ladder tile outlives the road');
+  assert.ok(state.ladder, 'the ladder stands while its letters are held');
+  undoForge(state);
+  undoForge(state);
+  undoForge(state); // the locked letters go back on the road, old and fading
+  tick(state, 1000);
+  assert.equal(state.ladder, null, 'a faded ladder letter fells the ladder');
+  assert.equal(state.tiles.some((t) => t.ladder), false, 'the bonus tile is retired with it');
+  assert.equal(state.tiles.length, 8);
 });
 
 // ------------------------------------------------------------ the two bots

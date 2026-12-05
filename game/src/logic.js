@@ -8,6 +8,7 @@ import { makeRng } from './random.js';
 import { drawLetter, rarityOf, VOWELS } from './letters.js';
 import { wardenById } from './wardens.js';
 import { isWord, WARD_CANDIDATES } from './dictionary.js';
+import { ladderMult } from './ladder.js';
 import { EVENTS } from './events.js';
 import { shopItem } from './shop.js';
 
@@ -50,6 +51,7 @@ export function createRun({ seed = 1, warden = 'mira' } = {}) {
     score: 0,
     tiles: [],
     forge: [], // [{ tileId, letter }]
+    ladder: null, // { word, tier, tileIds, chain, bonusTileId } once a word is locked
     enemies: [],
     wardWord: null,
     wardDone: false,
@@ -63,7 +65,7 @@ export function createRun({ seed = 1, warden = 'mira' } = {}) {
     lastEventId: null,
     feedback: { text: 'The road is quiet. Forge a word before the mist arrives.', kind: 'info' },
     shake: 0,
-    stats: { volleys: 0, words: 0, longest: '', wardWords: 0, banished: 0, expired: 0 },
+    stats: { volleys: 0, words: 0, longest: '', wardWords: 0, banished: 0, expired: 0, ladders: 0, bestTier: 0 },
     bestNight: 0,
   };
   startNight(state);
@@ -92,6 +94,7 @@ export function startNight(state) {
   state.wave = 0;
   state.wardDone = false;
   state.wardSpawned = 0;
+  state.ladder = null; // a ladder is climbed and fired within its night
   // The night's inheritance from the last fate card: kept in nightFx so
   // the pending wipe at the end of this function cannot spend it early —
   // a promised Ward Word bonus must still be there when the word is fired.
@@ -296,6 +299,90 @@ export function clearForge(state) {
   state.forge = [];
 }
 
+/** The one extra letter the ladder brings to the road when a word is
+ *  locked: a plain draw from the bag, dealt beside the eight and exempt
+ *  from fading while the ladder stands — it is the rung-maker, the one
+ *  tile that lets a word of eight letters climb to nine. */
+function spawnLadderTile(state) {
+  const tile = {
+    id: state.nextId++,
+    letter: drawLetter(state.rng),
+    wild: false,
+    bornAt: state.now,
+    life: tileLifeMs(state),
+    ladder: true,
+  };
+  state.tiles.push(tile);
+  return tile;
+}
+
+/** The Word Ladder: keep every letter, add one more.
+ *  With no ladder standing, the forged word is locked as the ladder's
+ *  foot — it must be a true word of three or more letters — and the
+ *  forge deals one bonus letter to the road. With a ladder standing,
+ *  the forge must hold every locked tile plus exactly one more, spelled
+ *  into the next true word one letter longer; the climb is recorded and
+ *  the ladder's rung rises. A ladder fires only as it stands: volley()
+ *  pays the reached rung's multiplier from ladder.js, exactly as the
+ *  panel prints it. */
+export function climbLadder(state) {
+  if (state.phase !== 'forge') return false;
+  const word = forgeWord(state);
+  if (!state.ladder) {
+    if (word.length < 3) {
+      say(state, 'Forge a word of 3 or more letters first — then climb it.', 'bad');
+      state.shake++;
+      return false;
+    }
+    if (!isWord(word)) {
+      say(state, `${word} — NOT IN THE WARD BOOK. The ladder needs a true word at its foot.`, 'bad');
+      state.shake++;
+      return false;
+    }
+    const bonus = spawnLadderTile(state);
+    state.ladder = {
+      word,
+      tier: word.length,
+      tileIds: state.forge.map((f) => f.tileId),
+      chain: [word],
+      bonusTileId: bonus.id,
+    };
+    say(
+      state,
+      `WORD LADDER — ${word} locks tier ${word.length} at ×${ladderMult(word.length)}. ` +
+      `The forge deals one more letter (${bonus.letter}): keep every letter, add ONE, and climb — or fire.`,
+      'good',
+    );
+    return true;
+  }
+  const lad = state.ladder;
+  if (lad.tier >= 9) {
+    say(state, 'The ladder tops out at nine letters — fire the volley!', 'bad');
+    state.shake++;
+    return false;
+  }
+  const forgeIds = state.forge.map((f) => f.tileId);
+  const lockedIds = new Set(lad.tileIds);
+  const extra = forgeIds.filter((id) => !lockedIds.has(id));
+  const footHeld = lad.tileIds.every((id) => forgeIds.includes(id));
+  if (!footHeld || extra.length !== 1 || word.length !== lad.tier + 1) {
+    say(state, `The ladder stands on ${lad.word} — keep EVERY letter, add exactly ONE more tile, and climb.`, 'bad');
+    state.shake++;
+    return false;
+  }
+  if (!isWord(word)) {
+    say(state, `${word} — NOT IN THE WARD BOOK. The rung breaks; the ladder still stands on ${lad.word}.`, 'bad');
+    state.shake++;
+    return false;
+  }
+  lad.word = word;
+  lad.tier++;
+  lad.tileIds = forgeIds;
+  lad.chain.push(word);
+  say(state, `THE LADDER CLIMBS — ${lad.chain.join(' → ')} · tier ${lad.tier} fires at ×${ladderMult(lad.tier)}.`, 'good');
+  return true;
+}
+
 /** Burn ink to sweep the unused road and deal a fresh one. */
 export function shuffleRoad(state) {
   if (state.phase !== 'forge') return false;
@@ -305,7 +392,7 @@ export function shuffleRoad(state) {
   }
   state.ink -= SHUFFLE_COST;
   const used = new Set(state.forge.map((f) => f.tileId));
-  state.tiles = state.tiles.map((t) => (used.has(t.id) ? t : spawnTile(state)));
+  state.tiles = state.tiles.map((t) => (used.has(t.id) || t.ladder ? t : spawnTile(state)));
   say(state, 'The road is swept and dealt anew.', 'info');
   return true;
 }
@@ -325,9 +412,30 @@ export function volley(state) {
     state.shake++;
     return false;
   }
+  // A standing ladder fires only as it stands: the forge must hold the
+  // ladder's own tiles spelling the ladder's own word, and the volley
+  // then pays the reached rung's multiplier on the word's value.
+  const lad = state.ladder;
+  let mult = 1;
+  if (lad) {
+    const forgeIds = state.forge.map((f) => f.tileId);
+    const sameTiles = forgeIds.length === lad.tileIds.length
+      && lad.tileIds.every((id) => forgeIds.includes(id));
+    if (!sameTiles || word !== lad.word) {
+      say(
+        state,
+        `The ladder stands on ${lad.word} — tier ${lad.tier}, ×${ladderMult(lad.tier)}. ` +
+        'Restore its letters exactly, climb, or fire it as it stands.',
+        'bad',
+      );
+      state.shake++;
+      return false;
+    }
+    mult = ladderMult(lad.tier);
+  }
   const { rarity, value, push } = forgePower(state);
   const isWard = state.wardWord !== null && word.toLowerCase() === state.wardWord;
-  let gained = value;
+  let gained = value * mult;
   let realPush = push;
   if (isWard && !state.wardDone) {
     gained += WARD_BONUS + (state.nightFx ? state.nightFx.wardBonus : state.pending.wardBonus);
@@ -341,8 +449,17 @@ export function volley(state) {
   state.stats.words++;
   if (word.length > state.stats.longest.length) state.stats.longest = word;
   const usedIds = new Set(state.forge.map((f) => f.tileId));
-  state.tiles = state.tiles.map((t) => (usedIds.has(t.id) ? spawnTile(state) : t));
+  // The ladder's bonus tile leaves the road with the volley, spent or
+  // unspent — the road goes back to its eight letters either way.
+  state.tiles = state.tiles
+    .filter((t) => !t.ladder)
+    .map((t) => (usedIds.has(t.id) ? spawnTile(state) : t));
   state.forge = [];
+  if (lad) {
+    state.stats.ladders++;
+    state.stats.bestTier = Math.max(state.stats.bestTier, lad.tier);
+    state.ladder = null;
+  }
   for (const enemy of state.enemies) enemy.steps += realPush;
   const before = state.enemies.length;
   state.enemies = state.enemies.filter((e) => e.steps <= TRACK_FAR);
@@ -355,7 +472,9 @@ export function volley(state) {
     state,
     isWard
       ? `${word} — THE WARD WORD! +${gained} and a full pushback.`
-      : `${word} = ${word.length} letters × rarity ${rarity} = ${value} VOLLEY — the horde falls back ${realPush}.`,
+      : lad
+        ? `${word} — LADDER TIER ${lad.tier} ×${mult}: ${value} becomes ${gained} VOLLEY — the horde falls back ${realPush}.`
+        : `${word} = ${word.length} letters × rarity ${rarity} = ${value} VOLLEY — the horde falls back ${realPush}.`,
     'good',
   );
   checkWaveEnd(state);
@@ -370,17 +489,29 @@ export function tick(state, ms) {
   const used = new Set(state.forge.map((f) => f.tileId));
   let fell = 0;
   state.tiles = state.tiles.map((t) => {
-    if (!used.has(t.id) && state.now - t.bornAt >= t.life) {
+    if (!used.has(t.id) && !t.ladder && state.now - t.bornAt >= t.life) {
       fell++;
       return spawnTile(state);
     }
     return t;
   });
+  // A locked ladder letter that was set back on the road and left to
+  // fade takes the whole ladder down with it; the bonus tile is retired.
+  let ladderFell = false;
+  if (state.ladder && !state.ladder.tileIds.every((id) => state.tiles.some((t) => t.id === id))) {
+    const bonusId = state.ladder.bonusTileId;
+    state.ladder = null;
+    ladderFell = true;
+    state.tiles = state.tiles.filter((t) => t.id !== bonusId);
+  }
   if (fell > 0) {
     state.stats.expired += fell;
     say(state, fell === 1 ? 'A letter fades — the horde advances 1 step.' : `${fell} letters fade — the horde advances ${fell} steps.`, 'bad');
     advanceHorde(state, fell);
     if (state.phase !== 'forge') return;
+  }
+  if (ladderFell && state.phase === 'forge') {
+    say(state, 'A ladder letter faded from the road — the ladder falls.', 'bad');
   }
   state.creepIn -= ms;
   if (state.creepIn <= 0) {
