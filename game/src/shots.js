@@ -12,6 +12,7 @@ const ENEMIES = {
   imp: { kind: 'imp', name: 'SHADOW IMP', damage: 1, sprite: 'enemy-imp.png' },
   hound: { kind: 'hound', name: 'EMBER HOUND', damage: 1, sprite: 'enemy-hound.png' },
   brute: { kind: 'brute', name: 'DUSK BRUTE', damage: 2, sprite: 'enemy-brute.png' },
+  wraith: { kind: 'wraith', name: 'PALE WRAITH', damage: 1, sprite: 'enemy-wraith.png' },
 };
 
 function enemy(kind, steps, id) {
@@ -48,12 +49,12 @@ function stageCover(ui) {
   state.wave = 4;
   state.integrity = 4;
   state.ink = 47;
-  state.score = 1280;
+  state.score = 1340;
   state.bestNight = 2;
-  state.stats = { volleys: 21, words: 21, longest: 'LANTERN', wardWords: 1, banished: 6, expired: 9 };
+  state.stats = { volleys: 21, words: 21, longest: 'LANTERN', wardWords: 1, banished: 7, expired: 9 };
   setRoad(state, ['Q', 'U', 'E', 'L', 'L', 'A', 'R', 'T'], [0.1, 0.2, 0.05, 0.3, 0.55, 0.25, 0.7, 0.4]);
   setForge(state, 5);
-  state.enemies = [enemy('imp', 3, 901), enemy('hound', 6, 902), enemy('brute', 9, 903)];
+  state.enemies = [enemy('imp', 3, 901), enemy('wraith', 5, 905), enemy('hound', 7, 902), enemy('brute', 10, 903)];
   state.creepIn = 9000;
   ui.detailTileId = state.tiles[0].id;
   return state;

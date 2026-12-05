@@ -5,8 +5,9 @@
 // The geometry lives here alone: regions() hands the shell the very
 // rectangles this file paints, so a click always lands on its picture.
 
-import { forgeWord, forgePower, letterValue, TRACK_FAR, NIGHTS, WAVES_PER_NIGHT } from './logic.js';
-import { isWord } from './dictionary.js';
+import { forgeWord, forgePower, letterValue, tileLifeMs, TRACK_FAR, NIGHTS, WAVES_PER_NIGHT, GATE_MAX, WARD_BONUS } from './logic.js';
+import { isWord, WORD_COUNT } from './dictionary.js';
+import { EVENTS } from './events.js';
 import { WARDENS } from './wardens.js';
 import { SHOP_ITEMS } from './shop.js';
 import { sprite, spriteForFile } from './sprites.js';
@@ -305,13 +306,26 @@ function drawScene(ctx, state, ui) {
   PATH.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.stroke();
   ctx.setLineDash([]);
-  // The horde, far ones first so the near ones stand over them.
+  // The horde, far ones first so the near ones stand over them. Each
+  // marcher carries its distance as a numbered chip on the road, so the
+  // track's arithmetic is printed on the world itself.
   const sorted = [...state.enemies].sort((a, b) => b.steps - a.steps);
   for (const enemy of sorted) {
     const [x, y] = pathPoint(enemy.steps);
     const near = 1 - enemy.steps / TRACK_FAR;
-    const size = (enemy.kind === 'brute' ? 120 : 92) + near * 55;
+    const base = enemy.kind === 'brute' ? 140 : enemy.kind === 'wraith' ? 122 : 106;
+    const size = base + near * 64;
     drawEnemy(ctx, enemy, x, y + 14, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y + 34, 12, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(7,40,36,0.88)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = INK.gold;
+    ctx.stroke();
+    text(ctx, String(enemy.steps), x, y + 39, { font: `bold 12px ${SANS}`, color: INK.cream, align: 'center' });
+    ctx.restore();
   }
   // The warden on watch, standing at the gate.
   drawWardenFigure(ctx, state.warden, 34, 366, 168);
@@ -436,10 +450,10 @@ function drawForge(ctx, state) {
     text(ctx, '— pick letters from the road below —', 20, 632, { font: `italic 14px ${SERIF}`, color: '#8FAE9F' });
   }
   const word = forgeWord(state);
-  const { rarity, value } = forgePower(state);
+  const { rarity, value, push } = forgePower(state);
   if (word.length > 0) {
     const isWard = state.wardWord && word.toLowerCase() === state.wardWord && !state.wardDone;
-    const formula = `${word} = ${word.length} letters × rarity ${rarity} = ${value} VOLLEY`;
+    const formula = `${word} = ${word.length} letters × rarity ${rarity} = ${value} VOLLEY · PUSH ${push}`;
     text(ctx, formula, 600, 596, { font: `bold 17px ${SERIF}`, color: INK.gold, align: 'center' });
     let verdict;
     let color = INK.teal;
@@ -509,6 +523,15 @@ function drawFooter(ctx, state, ui) {
   ctx.fillStyle = INK.deep;
   ctx.fillRect(0, 764, VIEW.W, 36);
   text(ctx, `NIGHT ${state.night} OF ${NIGHTS} · WAVE ${state.wave} OF ${WAVES_PER_NIGHT} · BEST NIGHT ${Math.max(ui.best.night, state.bestNight)}`, 16, 788, { font: `bold 13px ${SANS}`, color: INK.cream });
+  // The night's six waves as pips: spent waves burn ember, the rest wait.
+  text(ctx, 'WAVES', 468, 788, { font: `bold 10px ${SANS}`, color: '#8FAE9F' });
+  for (let i = 0; i < WAVES_PER_NIGHT; i++) {
+    const cx = 528 + i * 20;
+    ctx.beginPath();
+    ctx.arc(cx, 783, 6, 0, Math.PI * 2);
+    if (i < state.wave) { ctx.fillStyle = INK.ember; ctx.fill(); }
+    else { ctx.strokeStyle = '#8FAE9F'; ctx.lineWidth = 1.5; ctx.stroke(); }
+  }
   text(ctx, 'CLICK or TYPE letters · ENTER volley · ⌫ undo · S shuffle', VIEW.W - 16, 788, { font: `12px ${SANS}`, color: '#8FAE9F', align: 'right' });
   ctx.restore();
 }
@@ -539,6 +562,7 @@ function drawMenu(ctx, ui) {
   text(ctx, 'WORDWARDEN', VIEW.W / 2, 128, { font: `92px ${SERIF}`, color: INK.gold, align: 'center' });
   text(ctx, 'S P E L L   T O   H O L D   T H E   G A T E', VIEW.W / 2, 168, { font: `bold 19px ${SANS}`, color: INK.cream, align: 'center' });
   text(ctx, 'EVERY WORD IS A VOLLEY — LENGTH IS AMMUNITION', VIEW.W / 2, 200, { font: `italic 16px ${SERIF}`, color: INK.teal, align: 'center' });
+  text(ctx, `THE WARD BOOK HOLDS ${WORD_COUNT} WORDS · ${NIGHTS} NIGHTS · ${NIGHTS * WAVES_PER_NIGHT} WAVES · ${EVENTS.length} FATES · 5 MARKET WARES · 4 HORDE KINDS`, VIEW.W / 2, 226, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
   const regs = regions(null, ui);
   ctx.save();
   rr(ctx, regs.play.x, regs.play.y, regs.play.w, regs.play.h, 10);
@@ -563,7 +587,7 @@ function drawMenu(ctx, ui) {
       ctx.stroke();
     }
     const img = sprite(spriteForFile(w.portrait));
-    if (img) ctx.drawImage(img, x + 88, y + 8, 114, 86);
+    if (img) ctx.drawImage(img, x + 80, y + 5, 130, 98);
     text(ctx, `${w.name} · ${w.title}`, x + 145, y + 118, { font: `bold 14px ${SANS}`, color: INK.cream, align: 'center' });
     text(ctx, w.trait, x + 145, y + 138, { font: `11px ${SANS}`, color: '#CBB98F', align: 'center' });
   });
@@ -573,7 +597,8 @@ function drawMenu(ctx, ui) {
   ctx.font = `13px ${SANS}`;
   wrap(ctx, 'Forge words from the letter road and fire them: a word pushes the whole horde back by its length and rarity. Letters fade as they age — every faded tile and every few breaths, the horde steps closer. Spell the Ward Word exactly for +120 and a full pushback. Survive 7 nights of 6 waves; if the gate\'s integrity reaches zero, the night road takes the valley.', 214, 646, 852, 19, { font: `13px ${SANS}`, color: INK.cream });
   ctx.restore();
-  text(ctx, `BEST NIGHT ${ui.best.night} · BEST SCORE ${ui.best.score}`, VIEW.W / 2, 742, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
+  text(ctx, 'CLICK or TYPE letters · ENTER fires the volley · ⌫ undo · S shuffles the road for 5 ink', VIEW.W / 2, 724, { font: `12px ${SANS}`, color: '#CBB98F', align: 'center' });
+  text(ctx, `BEST NIGHT ${ui.best.night} · BEST SCORE ${ui.best.score}`, VIEW.W / 2, 748, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
   if (ui.showHowto) drawHowto(ctx, ui);
 }
 
@@ -588,7 +613,7 @@ function drawHowto(ctx, ui) {
     ['THE ROAD', 'Eight letter tiles wait on the road. Each shows its order, its rarity and its age bar. When a tile fades away, the horde steps closer — use letters or lose ground.'],
     ['THE FORGE', 'Click tiles (or type letters) to lay a word on the forge. A volley scores letters × rarity and pushes every enemy back 1 + rarity ÷ 8 steps. Words must live in the Ward Book; anything else is turned away.'],
     ['THE WARD WORD', 'Each night one word is warded. Its letters drip onto the road all night. Spell it exactly: +120 score and every enemy is driven back to the ridge.'],
-    ['THE HORDE', 'Imps and hounds cost the gate 1 integrity, brutes 2. Enemies pushed past the ridge are banished for +25. The horde also creeps one step every few seconds.'],
+    ['THE HORDE', 'Imps, hounds and pale wraiths cost the gate 1 integrity, brutes 2. Enemies pushed past the ridge are banished for +25. The horde also creeps one step every few seconds.'],
     ['THE NIGHTS', 'Seven nights, six waves each. Between nights: a choice card with two fates, then the Dawn Market — ink buys golden letters, slower fades, gate timber and more.'],
     ['CONTROLS', 'Click or type letters · ENTER fires the volley · Backspace undoes · S shuffles the road for 5 ink.'],
   ];
@@ -606,6 +631,24 @@ function drawHowto(ctx, ui) {
   ctx.fill();
   text(ctx, 'CLOSE', 640, regs.closeHowto.y + 29, { font: `bold 15px ${SANS}`, color: INK.cream, align: 'center' });
   ctx.restore();
+}
+
+/** What a fate does to the run's own numbers, projected from the state
+ *  on the table: the choice's price and prize in the ledger's figures. */
+function fateLine(state, fx) {
+  const parts = [];
+  if (fx.ink) parts.push(`ink ◆${state.ink} → ◆${Math.max(0, state.ink + fx.ink)}`);
+  if (fx.integrity) parts.push(`gate ${state.integrity} → ${Math.min(GATE_MAX, state.integrity + fx.integrity)} of ${GATE_MAX}`);
+  if (fx.score) parts.push(`score ${state.score} → ${state.score + fx.score}`);
+  if (fx.wardBonus) parts.push(`the Ward Word pays ${WARD_BONUS} → ${WARD_BONUS + fx.wardBonus}`);
+  if (fx.noWard) parts.push('tonight has no Ward Word to hunt');
+  if (fx.hordeCloser) parts.push(`the horde starts ${fx.hordeCloser} step closer tonight`);
+  if (fx.nightLifeMult) {
+    parts.push(fx.nightLifeMult > 1
+      ? `tiles live ${Math.round(fx.nightLifeMult * 100)}% as long tonight`
+      : `tiles fade ${Math.round((1 - fx.nightLifeMult) * 100)}% faster tonight`);
+  }
+  return parts.join(' · ');
 }
 
 function drawEvent(ctx, state) {
@@ -627,9 +670,11 @@ function drawEvent(ctx, state) {
     ctx.fillStyle = i === 0 ? '#0B4A42' : '#3A2A5A';
     ctx.fill();
     text(ctx, `${i + 1}. ${choice.label}`, 392, y + 32, { font: `bold 16px ${SANS}`, color: INK.gold });
-    text(ctx, choice.detail, 392, y + 58, { font: `13px ${SANS}`, color: INK.cream });
+    text(ctx, choice.detail, 392, y + 56, { font: `13px ${SANS}`, color: INK.cream });
+    text(ctx, fateLine(state, choice.fx), 392, y + 75, { font: `11px ${SANS}`, color: '#FFE9A8' });
   });
-  text(ctx, 'click a fate, or press 1 / 2', 640, 616, { font: `italic 12px ${SERIF}`, color: '#7A4A12', align: 'center' });
+  text(ctx, `THE GATE LEDGER — ◆ ${state.ink} ink · gate ${state.integrity} of ${GATE_MAX} · score ${state.score} · one of ${EVENTS.length} fates between nights`, 640, 594, { font: `bold 12px ${SANS}`, color: '#7A4A12', align: 'center' });
+  text(ctx, 'click a fate, or press 1 / 2', 640, 618, { font: `italic 12px ${SERIF}`, color: '#7A4A12', align: 'center' });
   ctx.restore();
 }
 
@@ -640,6 +685,8 @@ function drawShop(ctx, state) {
   panel(ctx, 90, 130, 1100, 540, 'rgba(10,61,54,0.97)');
   text(ctx, 'THE DAWN MARKET', 640, 178, { font: `bold 30px ${SERIF}`, color: INK.gold, align: 'center' });
   text(ctx, `Night ${state.night} held. Spend the ink before night ${state.night + 1} — ◆ ${state.ink} ink in hand · gate integrity ${state.integrity}`, 640, 208, { font: `14px ${SANS}`, color: INK.cream, align: 'center' });
+  const ownedNames = SHOP_ITEMS.filter((it) => it.once && state.upgrades[it.id]).map((it) => it.name);
+  text(ctx, ownedNames.length ? `OWNED TONIGHT: ${ownedNames.join(' · ')}` : 'NOTHING OWNED YET — THE MARKET WAITS', 640, 232, { font: `bold 12px ${SANS}`, color: INK.teal, align: 'center' });
   SHOP_ITEMS.forEach((item, i) => {
     const x = 122 + i * 212;
     const y = 262;
@@ -658,6 +705,39 @@ function drawShop(ctx, state) {
     ctx.font = `12px ${SANS}`;
     wrap(ctx, item.detail, x + 98, y + 128, 168, 17, { font: `12px ${SANS}`, color: '#CBB98F', align: 'center' });
     ctx.restore();
+    // The ware's emblem and its arithmetic, in the card's open middle.
+    if (item.id === 'gilded') drawTile(ctx, x + 81, y + 148, 34, 'Q', {});
+    else if (item.id === 'slower') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x + 85, y + 150); ctx.lineTo(x + 111, y + 150); ctx.lineTo(x + 98, y + 166);
+      ctx.lineTo(x + 111, y + 182); ctx.lineTo(x + 85, y + 182); ctx.lineTo(x + 98, y + 166);
+      ctx.closePath();
+      ctx.strokeStyle = INK.gold; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = INK.ember;
+      ctx.beginPath(); ctx.arc(x + 98, y + 160, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else if (item.id === 'timber') drawHeart(ctx, x + 98, y + 158, 13, true);
+    else if (item.id === 'wild2') text(ctx, '★', x + 98, y + 176, { font: `32px ${SERIF}`, color: INK.gold, align: 'center' });
+    else if (item.id === 'inkwell') {
+      ctx.save();
+      ctx.fillStyle = INK.teal;
+      ctx.beginPath();
+      ctx.moveTo(x + 98, y + 148); ctx.lineTo(x + 90, y + 165); ctx.lineTo(x + 106, y + 165);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 98, y + 168, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    const rawLife = Math.round(tileLifeMs(state) / (state.upgrades.slower ? 1.25 : 1) / 100) / 10;
+    const wildNow = state.warden.wildPerWave + (state.upgrades.wild2 ? 1 : 0);
+    const effect = {
+      gilded: 'every rarity ×2 — the Q pays 9 → 18',
+      slower: `a tile lives ${rawLife}s → ${Math.round(rawLife * 12.5) / 10}s on the road`,
+      timber: `gate integrity ${state.integrity} → ${Math.min(GATE_MAX, state.integrity + 1)} of ${GATE_MAX}`,
+      wild2: `WILD tiles each wave ${wildNow} → ${wildNow + 1}`,
+      inkwell: '+2 ink on every volley you fire',
+    }[item.id];
+    text(ctx, effect, x + 98, y + 200, { font: `11px ${SANS}`, color: '#CBB98F', align: 'center' });
     const foot = owned ? 'OWNED' : timberFull ? 'GATE IS WHOLE' : `◆ ${item.cost} INK`;
     text(ctx, foot, x + 98, y + 216, { font: `bold 14px ${SANS}`, color: owned || timberFull ? INK.teal : INK.gold, align: 'center' });
   });

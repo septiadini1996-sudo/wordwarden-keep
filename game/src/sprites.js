@@ -11,6 +11,7 @@ const FILES = {
   imp: 'enemy-imp.png',
   hound: 'enemy-hound.png',
   brute: 'enemy-brute.png',
+  wraith: 'enemy-wraith.png',
   tile: 'tile-gold.png',
 };
 

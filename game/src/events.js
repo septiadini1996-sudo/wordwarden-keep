@@ -74,4 +74,28 @@ export const EVENTS = [
       { label: 'Leave it sealed', detail: '+100 score · the road stays quiet', fx: { score: 100 } },
     ],
   },
+  {
+    id: 'ember-smith',
+    title: 'THE EMBER SMITH',
+    intro:
+      'The smith who shoes the gate horses works by night, and her coals are ' +
+      'still white at dawn. She offers the forge-fire freely — or banked, ' +
+      'banked coals burn the road letters faster.',
+    choices: [
+      { label: 'Bank the coals', detail: '+120 score · tonight’s tiles fade 20% faster', fx: { score: 120, nightLifeMult: 0.8 } },
+      { label: 'Douse the forge', detail: '+35 ink now · the road keeps its usual pace', fx: { ink: 35 } },
+    ],
+  },
+  {
+    id: 'pilgrims-map',
+    title: 'THE PILGRIM’S MAP',
+    intro:
+      'A pilgrim leaves a map of the night road at the gatehouse: every ' +
+      'ridge the horde must cross, inked in a careful hand. Copying it ' +
+      'costs ink; burning it would warm the wardens’ hands.',
+    choices: [
+      { label: 'Copy the map', detail: '−15 ink · tonight’s Ward Word pays +40 extra', fx: { ink: -15, wardBonus: 40 } },
+      { label: 'Burn it for warmth', detail: '+60 score · the wardens march rested', fx: { score: 60 } },
+    ],
+  },
 ];

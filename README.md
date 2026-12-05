@@ -12,8 +12,10 @@ eight letter tiles that fade as they age; every faded tile, and every few
 breaths, the horde steps closer. Forge words from the road and fire them: a
 word scores its length × its letters' rarity and drives the whole horde back.
 Spell the night's Ward Word exactly for +120 and a full pushback. Between
-nights, a traveller's choice and the Dawn Market — ink buys golden letters,
-slower fades, gate timber and wild stars. Survive seven nights of six waves,
+nights, one of eight traveller's fates and the Dawn Market — ink buys golden
+letters, slower fades, gate timber and wild stars. The Ward Book holds
+3,031 words; the horde marches in four kinds — shadow imps, ember hounds,
+pale wraiths and dusk brutes. Survive seven nights of six waves,
 with one of three wardens on watch:
 
 - **MIRA OF THE QUILL** — vowelcraft: every vowel counts double rarity.

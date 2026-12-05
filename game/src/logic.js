@@ -25,6 +25,7 @@ const ENEMY_KINDS = [
   { kind: 'imp', name: 'SHADOW IMP', damage: 1, sprite: 'enemy-imp.png' },
   { kind: 'hound', name: 'EMBER HOUND', damage: 1, sprite: 'enemy-hound.png' },
   { kind: 'brute', name: 'DUSK BRUTE', damage: 2, sprite: 'enemy-brute.png' },
+  { kind: 'wraith', name: 'PALE WRAITH', damage: 1, sprite: 'enemy-wraith.png' },
 ];
 
 /** How fast the horde creeps on its own, by night (ms per step). */
@@ -57,6 +58,7 @@ export function createRun({ seed = 1, warden = 'mira' } = {}) {
     nextId: 1,
     upgrades: { gilded: false, slower: false, wild2: false, inkwell: false },
     pending: { closer: 0, noWard: false, wardBonus: 0, lifeMult: 1 },
+    nightFx: { wardBonus: 0, lifeMult: 1 },
     event: null,
     lastEventId: null,
     feedback: { text: 'The road is quiet. Forge a word before the mist arrives.', kind: 'info' },
@@ -68,9 +70,14 @@ export function createRun({ seed = 1, warden = 'mira' } = {}) {
   return state;
 }
 
-/** The tile lifetime in force right now, with every modifier applied. */
+/** The tile lifetime in force right now, with every modifier applied.
+ *  The night's own multiplier rides in nightFx: startNight moves it there
+ *  from pending before pending is wiped, so a fate that lengthens or
+ *  shortens tile life holds for every tile the night deals, not just the
+ *  first road. */
 export function tileLifeMs(state) {
-  let life = TILE_LIFE_MS * state.warden.tileLifeMult * state.pending.lifeMult;
+  const nightMult = state.nightFx ? state.nightFx.lifeMult : state.pending.lifeMult;
+  let life = TILE_LIFE_MS * state.warden.tileLifeMult * nightMult;
   if (state.upgrades.slower) life *= 1.25;
   return Math.round(life);
 }
@@ -85,6 +92,10 @@ export function startNight(state) {
   state.wave = 0;
   state.wardDone = false;
   state.wardSpawned = 0;
+  // The night's inheritance from the last fate card: kept in nightFx so
+  // the pending wipe at the end of this function cannot spend it early —
+  // a promised Ward Word bonus must still be there when the word is fired.
+  state.nightFx = { wardBonus: state.pending.wardBonus, lifeMult: state.pending.lifeMult };
   state.wardWord = state.pending.noWard ? null : state.rng.pick(WARD_CANDIDATES);
   state.tiles = [];
   state.forge = [];
@@ -113,7 +124,13 @@ export function spawnWave(state) {
   state.enemies = [];
   const count = Math.min(5, 2 + (state.wave > 3 ? 1 : 0) + (state.night >= 4 ? 1 : 0));
   for (let i = 0; i < count; i++) {
-    const kind = state.night >= 3 && i === count - 1 ? ENEMY_KINDS[2] : ENEMY_KINDS[state.rng.int(2)];
+    // From night 2 the second marcher is always a Pale Wraith; from
+    // night 3 the last is a Dusk Brute; the rest are dealt by chance.
+    const kind = state.night >= 3 && i === count - 1
+      ? ENEMY_KINDS[2]
+      : state.night >= 2 && i === 1
+        ? ENEMY_KINDS[3]
+        : ENEMY_KINDS[state.rng.int(2)];
     const steps = Math.max(4, state.rng.range(7, 10) - Math.floor(state.night / 3) - state.pending.closer);
     state.enemies.push({ id: state.nextId++, ...kind, steps });
   }
@@ -313,7 +330,7 @@ export function volley(state) {
   let gained = value;
   let realPush = push;
   if (isWard && !state.wardDone) {
-    gained += WARD_BONUS + state.pending.wardBonus;
+    gained += WARD_BONUS + (state.nightFx ? state.nightFx.wardBonus : state.pending.wardBonus);
     realPush = TRACK_FAR; // a full pushback, to the ridge
     state.wardDone = true;
     state.stats.wardWords++;
