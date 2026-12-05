@@ -14,7 +14,9 @@ word scores its length × its letters' rarity and drives the whole horde back.
 Spell the night's Ward Word exactly for +120 and a full pushback. Between
 nights, one of eight traveller's fates and the Dawn Market — ink buys golden
 letters, slower fades, gate timber and wild stars. The Ward Book holds
-3,031 words; the horde marches in four kinds — shadow imps, ember hounds,
+3,031 curated words, and behind it stands the Great Lexicon: the forge
+accepts 240,840 words in all. The horde marches in four kinds — shadow
+imps, ember hounds,
 pale wraiths and dusk brutes. Survive seven nights of six waves,
 with one of three wardens on watch:
 

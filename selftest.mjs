@@ -19,14 +19,18 @@ function check(name, fn) {
 }
 
 // ------------------------------------------------------------ the Ward Book
-check('the book holds a real vocabulary of 2,000-4,000 words', () => {
-  assert.ok(WORD_COUNT >= 2000 && WORD_COUNT <= 4000, `WORD_COUNT=${WORD_COUNT}`);
+check('the book and the Great Lexicon together hold over 200,000 words', () => {
+  assert.ok(WORD_COUNT >= 200000, `WORD_COUNT=${WORD_COUNT}`);
+  assert.ok(WORD_SET.size >= 3000, `WORD_SET=${WORD_SET.size}`);
 });
-check('the book knows QUELL and LANTERN', () => {
+check('the book knows QUELL and LANTERN, the Lexicon knows ZYMURGY', () => {
   assert.equal(isWord('QUELL'), true);
   assert.equal(isWord('lantern'), true);
   assert.equal(isWord('Ember'), true);
   assert.equal(isWord('STING'), true);
+  assert.equal(isWord('zymurgy'), true);
+  assert.equal(isWord('quixotic'), true);
+  assert.equal(isWord('juxtaposed'), false);
 });
 check('the book turns away ZXQW and BLORP on its own', () => {
   assert.equal(isWord('zxqw'), false);

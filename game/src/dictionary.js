@@ -1,7 +1,12 @@
 // dictionary.js — the Ward Book: every word the forge will accept.
 // A volley only fires when the forged word stands in this book; anything
-// else is turned away at the forge with NOT IN THE WARD BOOK. The list is
-// common English words of three to nine letters, in chunks by length.
+// else is turned away at the forge with NOT IN THE WARD BOOK. The book
+// itself is the curated list below — common English words of three to
+// nine letters, in chunks by length — and behind it stands the Great
+// Lexicon (lexicon.js): the forge accepts any word that stands in
+// either, except the words the maker struck, which neither may hold.
+
+import { lexHas, LEXICON_COUNT } from './lexicon.js';
 
 const CHUNKS = [];
 
@@ -103,12 +108,20 @@ export const WORD_SET = new Set(
   CHUNKS.join(' ').split(/\s+/).filter((w) => w && !STRUCK.has(w)),
 );
 
-/** How many words the book holds. */
-export const WORD_COUNT = WORD_SET.size;
+/** How many words the forge accepts: the Ward Book plus every word of
+ *  the Great Lexicon that is neither already in the book nor struck from
+ *  it. Counted exactly, word by word, at load. */
+let lexiconExtra = LEXICON_COUNT;
+for (const word of WORD_SET) if (lexHas(word)) lexiconExtra--;
+for (const word of STRUCK) if (lexHas(word)) lexiconExtra--;
+export const WORD_COUNT = WORD_SET.size + lexiconExtra;
 
-/** Whether a forged word (any case) stands in the Ward Book. */
+/** Whether a forged word (any case) stands in the Ward Book or the
+ *  Great Lexicon. A struck word is refused whatever either list says. */
 export function isWord(word) {
-  return WORD_SET.has(String(word).toLowerCase());
+  const w = String(word).toLowerCase();
+  if (STRUCK.has(w)) return false;
+  return WORD_SET.has(w) || lexHas(w);
 }
 
 /** All book words of one length, for the forge bot and the ward picker. */
