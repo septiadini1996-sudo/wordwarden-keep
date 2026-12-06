@@ -538,7 +538,7 @@ function drawScene(ctx, state, ui) {
   ctx.save();
   rr(ctx, SX, SY, SW, SH, 10);
   ctx.clip();
-  const bg = sprite('backdrop');
+  const bg = sprite('backdropScene') ?? sprite('backdrop');
   if (bg) {
     ctx.drawImage(bg, SX, SY, SW, SH);
   } else {
@@ -837,12 +837,13 @@ function drawFooter(ctx, state, ui) {
 
 // ------------------------------------------------------------ full screens
 
-/** The full-screen painting, weathered per screen: the menu stands at
- *  torch-lit dusk, the end screen at ember dawn — the same world and
- *  palette under a different hour, painted over the shared painting in
- *  code, so no two screens read as one backdrop reused. */
+/** The full-screen painting, weathered per screen: the menu stands
+ *  before its own painted gate at torch-lit dusk, the end screen keeps
+ *  the first gate painting under an ember dawn — each screen its own
+ *  ground and its own hour, the code's weather laid over the paint so
+ *  the light stays one light. */
 function drawBackdropFull(ctx, mood = 'dusk') {
-  const bg = sprite('backdrop');
+  const bg = (mood === 'dawn' ? sprite('backdrop') : sprite('backdropMenu')) ?? sprite('backdrop');
   if (bg) ctx.drawImage(bg, 0, 0, VIEW.W, VIEW.H);
   else {
     const g = ctx.createLinearGradient(0, 0, 0, VIEW.H);
@@ -882,9 +883,9 @@ function drawBackdropFull(ctx, mood = 'dusk') {
     ctx.fillStyle = torch;
     ctx.fillRect(0, 0, VIEW.W, VIEW.H);
     const shade = ctx.createLinearGradient(0, 0, 0, VIEW.H);
-    shade.addColorStop(0, 'rgba(4,24,21,0.55)');
-    shade.addColorStop(0.5, 'rgba(4,24,21,0.25)');
-    shade.addColorStop(1, 'rgba(4,24,21,0.72)');
+    shade.addColorStop(0, 'rgba(4,24,21,0.42)');
+    shade.addColorStop(0.5, 'rgba(4,24,21,0.16)');
+    shade.addColorStop(1, 'rgba(4,24,21,0.60)');
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, VIEW.W, VIEW.H);
     brushStrokes(ctx, 0, 0, VIEW.W, VIEW.H, 1717, 220, 0.55);
@@ -932,8 +933,18 @@ function drawMenuLadder(ctx) {
 
 function drawMenu(ctx, ui) {
   drawBackdropFull(ctx);
-  // The title is struck, not printed: die-cut shadow, lit gold face.
-  displayText(ctx, 'WORDWARDEN', VIEW.W / 2, 112, { font: `92px ${SERIF}`, align: 'center' });
+  // The title is a painting now, not a font: struck-gold lettering
+  // wrought for the gate and keyed off its stage, hung where the struck
+  // display line stood. Until the painting arrives, the line is struck
+  // in code as before.
+  const titleImg = sprite('title');
+  if (titleImg) {
+    const tw = 740;
+    const th = (tw * (titleImg.naturalHeight || titleImg.height)) / (titleImg.naturalWidth || titleImg.width);
+    ctx.drawImage(titleImg, VIEW.W / 2 - tw / 2, 88 - th / 2, tw, th);
+  } else {
+    displayText(ctx, 'WORDWARDEN', VIEW.W / 2, 112, { font: `92px ${SERIF}`, align: 'center' });
+  }
   text(ctx, 'S P E L L   T O   H O L D   T H E   G A T E', VIEW.W / 2, 150, { font: `bold 19px ${SANS}`, color: INK.cream, align: 'center' });
   text(ctx, 'EVERY WORD IS A VOLLEY — LENGTH IS AMMUNITION', VIEW.W / 2, 184, { font: `italic 16px ${SERIF}`, color: INK.teal, align: 'center' });
   text(ctx, `THE WARD BOOK HOLDS ${WORD_COUNT} WORDS · THE LADDER CLIMBS 3→9 FOR ×1–×21 · ${NIGHTS} NIGHTS · ${NIGHTS * WAVES_PER_NIGHT} WAVES · ${EVENTS.length} FATES · 5 MARKET WARES · 4 HORDE KINDS`, VIEW.W / 2, 208, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
@@ -1077,7 +1088,14 @@ function drawEvent(ctx, state) {
 
 function drawShop(ctx, state) {
   ctx.save();
-  ctx.fillStyle = 'rgba(3,16,14,0.62)';
+  // The market has its own ground now: a painted dawn courtyard —
+  // stalls at the edges, the gate behind, first light at the left.
+  // The panel stands in the courtyard; only a breath of shade is laid
+  // over the paint to seat it. Without the painting, the old dark veil
+  // over the night scene serves.
+  const shopBg = sprite('backdropShop');
+  if (shopBg) ctx.drawImage(shopBg, 0, 0, VIEW.W, VIEW.H);
+  ctx.fillStyle = shopBg ? 'rgba(3,16,14,0.22)' : 'rgba(3,16,14,0.62)';
   ctx.fillRect(0, 0, VIEW.W, VIEW.H);
   // The market opens at dawn: the first warmth of the day behind it.
   const dawn = ctx.createRadialGradient(640, 700, 30, 640, 700, 720);

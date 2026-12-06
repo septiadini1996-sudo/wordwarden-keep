@@ -5,6 +5,10 @@
 
 const FILES = {
   backdrop: 'backdrop-gate.jpg',
+  backdropMenu: 'backdrop-menu.jpg',
+  backdropScene: 'backdrop-scene.jpg',
+  backdropShop: 'backdrop-shop.jpg',
+  title: 'title-wordwarden.png',
   mira: 'warden-mira.png',
   bram: 'warden-bram.png',
   sella: 'warden-sella.png',
