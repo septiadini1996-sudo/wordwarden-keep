@@ -109,14 +109,131 @@ function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// ------------------------------------------------------- painted material
+// One light for the whole keep: torch-warm from the upper left, violet
+// dusk settling toward the lower right — the light of the backdrop
+// painting itself. Every panel, plaque and card is painted from that
+// same stock: a lit gradient, a breath of grain, a bright rim where the
+// light lands and a shade line where it leaves, so no flat shape ever
+// sits pasted on the painted world.
+
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+let grainPattern = null;
+
+/** A fixed-seed speckle tile, baked once: the grain of the paint. */
+function grain(ctx) {
+  if (grainPattern) return grainPattern;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const rnd = mulberry(20261205);
+  for (let i = 0; i < 1500; i++) {
+    const v = rnd();
+    g.fillStyle = v > 0.5 ? `rgba(255,246,220,${0.02 + rnd() * 0.07})` : `rgba(2,10,8,${0.02 + rnd() * 0.08})`;
+    g.fillRect(Math.floor(rnd() * 128), Math.floor(rnd() * 128), 1.4, 1.4);
+  }
+  grainPattern = ctx.createPattern(c, 'repeat');
+  return grainPattern;
+}
+
+function parseColor(css) {
+  if (css.startsWith('#')) {
+    return [parseInt(css.slice(1, 3), 16), parseInt(css.slice(3, 5), 16), parseInt(css.slice(5, 7), 16), 1];
+  }
+  const m = css.match(/[\d.]+/g).map(Number);
+  return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1];
+}
+
+function tint([r, g, b, a], f) {
+  return f >= 1
+    ? `rgba(${Math.round(r + (255 - r) * (f - 1))},${Math.round(g + (255 - g) * (f - 1))},${Math.round(b + (255 - b) * (f - 1))},${a})`
+    : `rgba(${Math.round(r * f)},${Math.round(g * f)},${Math.round(b * f)},${a})`;
+}
+
+/** Fill a rounded rect with the painted stock of one base colour: lit
+ *  gradient from the upper left, warm torch breath, grain, and the
+ *  shade settling at the foot. The caller strokes its own rim. */
+function paintFill(ctx, x, y, w, h, r, base) {
+  const [pr, pg, pb] = parseColor(base);
+  const parch = (pr * 0.2126 + pg * 0.7152 + pb * 0.0722) > 140;
+  ctx.save();
+  rr(ctx, x, y, w, h, r);
+  ctx.clip();
+  const grad = ctx.createLinearGradient(x, y, x + w * 0.3, y + h);
+  grad.addColorStop(0, tint(parseColor(base), 1.38));
+  grad.addColorStop(0.45, base);
+  grad.addColorStop(1, tint(parseColor(base), 0.68));
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, y, w, h);
+  const glow = ctx.createRadialGradient(x + w * 0.1, y - h * 0.1, 4, x + w * 0.1, y - h * 0.1, Math.max(w, h) * 0.95);
+  glow.addColorStop(0, parch ? 'rgba(255,196,96,0.20)' : 'rgba(255,170,80,0.13)');
+  glow.addColorStop(1, 'rgba(255,170,80,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = grain(ctx);
+  ctx.globalAlpha = parch ? 0.42 : 0.3;
+  ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = 1;
+  const foot = ctx.createLinearGradient(0, y + h * 0.55, 0, y + h);
+  foot.addColorStop(0, 'rgba(3,10,16,0)');
+  foot.addColorStop(1, parch ? 'rgba(90,50,10,0.16)' : 'rgba(3,10,16,0.22)');
+  ctx.fillStyle = foot;
+  ctx.fillRect(x, y, w, h);
+  if (parch) {
+    rr(ctx, x + 1, y + 1, w - 2, h - 2, Math.max(2, r - 1));
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = 'rgba(122,74,18,0.10)';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** A struck-metal button: the painted stock in gold or ember, a dark
+ *  rim where the die cut it, a bright inner line where the light lands,
+ *  and its own small shadow on the ground beneath. */
+function metalButton(ctx, x, y, w, h, r, base, rim) {
+  ctx.save();
+  rr(ctx, x, y + 2, w, h, r);
+  ctx.fillStyle = 'rgba(1,8,6,0.4)';
+  ctx.fill();
+  paintFill(ctx, x, y, w, h, r, base);
+  rr(ctx, x, y, w, h, r);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = rim;
+  ctx.stroke();
+  rr(ctx, x + 2, y + 2, w - 4, h - 4, Math.max(2, r - 2));
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255,244,205,0.5)';
+  ctx.stroke();
+  ctx.restore();
+}
+
 function panel(ctx, x, y, w, h, fill = INK.panel) {
   ctx.save();
+  paintFill(ctx, x, y, w, h, 12, fill);
   rr(ctx, x, y, w, h, 12);
-  ctx.fillStyle = fill;
-  ctx.fill();
   ctx.lineWidth = 2;
   ctx.strokeStyle = INK.panelEdge;
   ctx.stroke();
+  if (w > 44 && h > 30) {
+    rr(ctx, x + 4, y + 4, w - 8, h - 8, 9);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(201,150,46,0.35)';
+    ctx.stroke();
+    rr(ctx, x + 1, y + 1, w - 2, h - 2, 11);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,244,205,0.13)';
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -159,7 +276,7 @@ function measure(ctx, str, font) {
 function drawTile(ctx, x, y, size, letter, { wild = false, dim = false } = {}) {
   const img = sprite('tile');
   ctx.save();
-  if (dim) ctx.globalAlpha = 0.45;
+  if (dim) ctx.globalAlpha = 0.52;
   if (img) ctx.drawImage(img, x, y, size, size);
   else {
     rr(ctx, x, y, size, size, 8);
@@ -261,10 +378,42 @@ function pathPoint(steps) {
   return [x1 + (x2 - x1) * f, y1 + (y2 - y1) * f];
 }
 
+/** The keep's ground the game screens stand on: no flat void — a deep
+ *  painted field lit by the gate's torches at the left and the violet
+ *  dusk at the upper right, grained and vignetted like the backdrop. */
+function drawField(ctx) {
+  ctx.save();
+  const base = ctx.createLinearGradient(0, 0, 0, VIEW.H);
+  base.addColorStop(0, '#0C463C');
+  base.addColorStop(0.5, INK.deep);
+  base.addColorStop(1, '#04211D');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, VIEW.W, VIEW.H);
+  const torch = ctx.createRadialGradient(90, 330, 30, 90, 330, 560);
+  torch.addColorStop(0, 'rgba(255,150,60,0.13)');
+  torch.addColorStop(1, 'rgba(255,150,60,0)');
+  ctx.fillStyle = torch;
+  ctx.fillRect(0, 0, VIEW.W, VIEW.H);
+  const dusk = ctx.createRadialGradient(1120, 90, 30, 1120, 90, 680);
+  dusk.addColorStop(0, 'rgba(96,74,170,0.12)');
+  dusk.addColorStop(1, 'rgba(96,74,170,0)');
+  ctx.fillStyle = dusk;
+  ctx.fillRect(0, 0, VIEW.W, VIEW.H);
+  ctx.fillStyle = grain(ctx);
+  ctx.globalAlpha = 0.26;
+  ctx.fillRect(0, 0, VIEW.W, VIEW.H);
+  ctx.globalAlpha = 1;
+  const vig = ctx.createRadialGradient(640, 400, 380, 640, 400, 900);
+  vig.addColorStop(0, 'rgba(2,12,10,0)');
+  vig.addColorStop(1, 'rgba(2,12,10,0.30)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, VIEW.W, VIEW.H);
+  ctx.restore();
+}
+
 function drawBanner(ctx, state) {
   ctx.save();
-  ctx.fillStyle = INK.deep;
-  ctx.fillRect(0, 0, VIEW.W, 92);
+  paintFill(ctx, 0, -14, VIEW.W, 106, 14, INK.deep);
   const banner = 'EVERY WORD IS A VOLLEY — LENGTH IS AMMUNITION';
   text(ctx, banner, VIEW.W / 2, 42, { font: `30px ${SERIF}`, color: INK.gold, align: 'center' });
   const c1 = 'letters fade → the horde steps closer';
@@ -278,12 +427,20 @@ function drawBanner(ctx, state) {
   text(ctx, c2, startX + w1 + gap, 72, { font: chainFont, color: INK.cream });
   ctx.fillStyle = INK.panelEdge;
   ctx.fillRect(0, 90, VIEW.W, 2);
+  ctx.fillStyle = 'rgba(201,150,46,0.4)';
+  ctx.fillRect(0, 94, VIEW.W, 1);
   ctx.restore();
   void state;
 }
 
 function drawScene(ctx, state, ui) {
   const SX = 8, SY = 100, SW = 900, SH = 456;
+  // The painting hangs on the field in a frame: first its shadow.
+  ctx.save();
+  rr(ctx, SX - 2, SY + 4, SW + 4, SH + 6, 12);
+  ctx.fillStyle = 'rgba(1,8,6,0.45)';
+  ctx.fill();
+  ctx.restore();
   ctx.save();
   rr(ctx, SX, SY, SW, SH, 10);
   ctx.clip();
@@ -332,10 +489,30 @@ function drawScene(ctx, state, ui) {
   // The warden on watch, standing at the gate.
   drawWardenFigure(ctx, state.warden, 34, 366, 168);
   text(ctx, state.warden.name, 96, 550, { font: `bold 13px ${SANS}`, color: INK.gold, align: 'center' });
+  // The painting's own air: torch breath from the gate side and the
+  // dusk deepening at its corners, so the scene sits in one light.
+  const wash = ctx.createRadialGradient(SX + 60, SY + 200, 40, SX + 60, SY + 200, 620);
+  wash.addColorStop(0, 'rgba(255,160,70,0.07)');
+  wash.addColorStop(1, 'rgba(255,160,70,0)');
+  ctx.fillStyle = wash;
+  ctx.fillRect(SX, SY, SW, SH);
+  const vig = ctx.createRadialGradient(SX + SW / 2, SY + SH / 2, SH * 0.42, SX + SW / 2, SY + SH / 2, SW * 0.62);
+  vig.addColorStop(0, 'rgba(6,8,26,0)');
+  vig.addColorStop(1, 'rgba(6,8,26,0.30)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(SX, SY, SW, SH);
   ctx.restore();
   rr(ctx, SX, SY, SW, SH, 10);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#1E1409';
+  ctx.stroke();
+  rr(ctx, SX + 2, SY + 2, SW - 4, SH - 4, 8);
   ctx.lineWidth = 2;
   ctx.strokeStyle = INK.panelEdge;
+  ctx.stroke();
+  rr(ctx, SX + 5, SY + 5, SW - 10, SH - 10, 7);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255,244,205,0.16)';
   ctx.stroke();
   drawHud(ctx, state);
   drawWardCard(ctx, state);
@@ -478,13 +655,11 @@ function drawForge(ctx, state) {
   const regs = regions(state, { screen: 'game' });
   if (!regs.volley) return;
   ctx.save();
-  rr(ctx, regs.volley.x, regs.volley.y, regs.volley.w, regs.volley.h, 10);
-  ctx.fillStyle = INK.gold;
-  ctx.fill();
+  metalButton(ctx, regs.volley.x, regs.volley.y, regs.volley.w, regs.volley.h, 10, INK.gold, '#7A4A12');
   text(ctx, 'VOLLEY ⏎', regs.volley.x + regs.volley.w / 2, regs.volley.y + 34, { font: `bold 17px ${SANS}`, color: '#2A1E12', align: 'center' });
   const climbReady = state.ladder !== null || state.forge.length >= 3;
   rr(ctx, regs.climb.x, regs.climb.y, regs.climb.w, regs.climb.h, 10);
-  if (climbReady) { ctx.fillStyle = INK.ember; ctx.fill(); }
+  if (climbReady) metalButton(ctx, regs.climb.x, regs.climb.y, regs.climb.w, regs.climb.h, 10, INK.ember, '#5A1E08');
   else { ctx.strokeStyle = INK.teal; ctx.lineWidth = 2; ctx.stroke(); }
   text(ctx, 'CLIMB ↑', regs.climb.x + regs.climb.w / 2, regs.climb.y + 32, { font: `bold 14px ${SANS}`, color: climbReady ? '#2A1E12' : INK.teal, align: 'center' });
   rr(ctx, regs.undo.x, regs.undo.y, regs.undo.w, regs.undo.h, 8);
@@ -506,6 +681,13 @@ function drawRoad(ctx, state) {
     const x = 226 + i * 104;
     const y = 656;
     drawTile(ctx, x, y, 92, tile.letter, { wild: tile.wild, dim: used.has(tile.id) });
+    // A tile already on the forge rests in the keep's shade, not in a
+    // grey wash: a breath of deep pine over the parchment.
+    if (used.has(tile.id)) {
+      rr(ctx, x, y, 92, 92, 8);
+      ctx.fillStyle = 'rgba(9,52,45,0.34)';
+      ctx.fill();
+    }
     // Order badge.
     ctx.save();
     ctx.beginPath();
@@ -541,8 +723,9 @@ function drawRoad(ctx, state) {
 
 function drawFooter(ctx, state, ui) {
   ctx.save();
-  ctx.fillStyle = INK.deep;
-  ctx.fillRect(0, 764, VIEW.W, 36);
+  paintFill(ctx, -6, 764, VIEW.W + 12, 42, 6, INK.deep);
+  ctx.fillStyle = 'rgba(201,150,46,0.4)';
+  ctx.fillRect(0, 764, VIEW.W, 1);
   text(ctx, `NIGHT ${state.night} OF ${NIGHTS} · WAVE ${state.wave} OF ${WAVES_PER_NIGHT} · BEST NIGHT ${Math.max(ui.best.night, state.bestNight)}`, 16, 788, { font: `bold 13px ${SANS}`, color: INK.cream });
   // The night's six waves as pips: spent waves burn ember, the rest wait.
   text(ctx, 'WAVES', 468, 788, { font: `bold 10px ${SANS}`, color: '#8FAE9F' });
@@ -586,30 +769,47 @@ function drawMenuLadder(ctx) {
   text(ctx, 'THE WORD LADDER — KEEP EVERY LETTER, ADD ONE MORE', 214, 366, { font: `bold 13px ${SERIF}`, color: INK.gold });
   text(ctx, LADDER_CHAIN.map((w) => w.toUpperCase()).join(' → '), 1066, 366, { font: `italic 11px ${SERIF}`, color: INK.cream, align: 'right' });
   ctx.save();
+  // The stair is struck in deepening gold: the higher the rung, the
+  // richer the metal — the climb's pay reads before a word is read.
   LADDER_TIERS.forEach(({ tier, words }, i) => {
     const x = 214 + i * 124;
+    const t = i / (LADDER_TIERS.length - 1);
+    const top = tier >= 9;
+    const grad = ctx.createLinearGradient(x, 376, x + 30, 400);
+    if (top) {
+      grad.addColorStop(0, '#FFD98A');
+      grad.addColorStop(0.5, INK.gold);
+      grad.addColorStop(1, '#C9962E');
+    } else {
+      grad.addColorStop(0, `rgba(242,179,61,${0.10 + t * 0.30})`);
+      grad.addColorStop(1, `rgba(10,46,40,${0.92 - t * 0.25})`);
+    }
     rr(ctx, x, 376, 116, 24, 6);
-    ctx.fillStyle = 'rgba(247,232,201,0.10)';
+    ctx.fillStyle = grad;
     ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = INK.panelEdge;
+    ctx.fillStyle = grain(ctx);
+    ctx.globalAlpha = 0.3;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = top ? 2 : 1.5;
+    ctx.strokeStyle = top ? '#FFE9A8' : INK.panelEdge;
     ctx.stroke();
-    text(ctx, `${tier} · ×${ladderMult(tier)} · ${words.toLocaleString('en-US')}`, x + 58, 392, { font: `bold 10px ${SANS}`, color: INK.cream, align: 'center' });
+    text(ctx, `${tier} · ×${ladderMult(tier)} · ${words.toLocaleString('en-US')}`, x + 58, 392, { font: `bold 10px ${SANS}`, color: top ? '#2A1E12' : INK.cream, align: 'center' });
   });
   ctx.restore();
 }
 
 function drawMenu(ctx, ui) {
   drawBackdropFull(ctx);
+  // The title is carved, not printed: a dark cut beneath the gold.
+  text(ctx, 'WORDWARDEN', VIEW.W / 2, 116, { font: `92px ${SERIF}`, color: 'rgba(3,18,14,0.6)', align: 'center' });
   text(ctx, 'WORDWARDEN', VIEW.W / 2, 112, { font: `92px ${SERIF}`, color: INK.gold, align: 'center' });
   text(ctx, 'S P E L L   T O   H O L D   T H E   G A T E', VIEW.W / 2, 150, { font: `bold 19px ${SANS}`, color: INK.cream, align: 'center' });
   text(ctx, 'EVERY WORD IS A VOLLEY — LENGTH IS AMMUNITION', VIEW.W / 2, 184, { font: `italic 16px ${SERIF}`, color: INK.teal, align: 'center' });
   text(ctx, `THE WARD BOOK HOLDS ${WORD_COUNT} WORDS · THE LADDER CLIMBS 3→9 FOR ×1–×21 · ${NIGHTS} NIGHTS · ${NIGHTS * WAVES_PER_NIGHT} WAVES · ${EVENTS.length} FATES · 5 MARKET WARES · 4 HORDE KINDS`, VIEW.W / 2, 208, { font: `bold 13px ${SANS}`, color: INK.cream, align: 'center' });
   const regs = regions(null, ui);
   ctx.save();
-  rr(ctx, regs.play.x, regs.play.y, regs.play.w, regs.play.h, 10);
-  ctx.fillStyle = INK.gold;
-  ctx.fill();
+  metalButton(ctx, regs.play.x, regs.play.y, regs.play.w, regs.play.h, 10, INK.gold, '#7A4A12');
   text(ctx, '▶ PLAY — NIGHT 1', VIEW.W / 2, regs.play.y + 36, { font: `bold 19px ${SANS}`, color: '#2A1E12', align: 'center' });
   rr(ctx, regs.howto.x, regs.howto.y, regs.howto.w, regs.howto.h, 10);
   ctx.strokeStyle = INK.teal;
@@ -629,6 +829,19 @@ function drawMenu(ctx, ui) {
       ctx.lineWidth = 3;
       ctx.stroke();
     }
+    // The warden stands on the card's ground, in its light: a warm
+    // medallion of torch-glow behind the figure and its shadow below.
+    ctx.save();
+    const glow = ctx.createRadialGradient(x + 145, y + 50, 6, x + 145, y + 50, 74);
+    glow.addColorStop(0, 'rgba(255,180,90,0.28)');
+    glow.addColorStop(1, 'rgba(255,180,90,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x + 60, y - 6, 170, 118);
+    ctx.fillStyle = 'rgba(3,14,10,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(x + 145, y + 102, 52, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     const img = sprite(spriteForFile(w.portrait));
     if (img) ctx.drawImage(img, x + 80, y + 5, 130, 98);
     text(ctx, `${w.name} · ${w.title}`, x + 145, y + 118, { font: `bold 14px ${SANS}`, color: INK.cream, align: 'center' });
@@ -670,9 +883,11 @@ function drawHowto(ctx, ui) {
   }
   ctx.restore();
   const regs = regions(null, ui);
+  paintFill(ctx, regs.closeHowto.x, regs.closeHowto.y, regs.closeHowto.w, regs.closeHowto.h, 10, INK.pine);
   rr(ctx, regs.closeHowto.x, regs.closeHowto.y, regs.closeHowto.w, regs.closeHowto.h, 10);
-  ctx.fillStyle = INK.pine;
-  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = INK.panelEdge;
+  ctx.stroke();
   text(ctx, 'CLOSE', 640, regs.closeHowto.y + 29, { font: `bold 15px ${SANS}`, color: INK.cream, align: 'center' });
   ctx.restore();
 }
@@ -710,9 +925,11 @@ function drawEvent(ctx, state) {
   ctx.restore();
   ev.choices.forEach((choice, i) => {
     const y = 388 + i * 98;
+    paintFill(ctx, 370, y, 540, 84, 10, i === 0 ? '#0B4A42' : '#3A2A5A');
     rr(ctx, 370, y, 540, 84, 10);
-    ctx.fillStyle = i === 0 ? '#0B4A42' : '#3A2A5A';
-    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = i === 0 ? 'rgba(53,196,160,0.55)' : 'rgba(201,150,46,0.55)';
+    ctx.stroke();
     text(ctx, `${i + 1}. ${choice.label}`, 392, y + 32, { font: `bold 16px ${SANS}`, color: INK.gold });
     text(ctx, choice.detail, 392, y + 56, { font: `13px ${SANS}`, color: INK.cream });
     text(ctx, fateLine(state, choice.fx), 392, y + 75, { font: `11px ${SANS}`, color: '#FFE9A8' });
@@ -736,11 +953,14 @@ function drawShop(ctx, state) {
     const y = 262;
     const owned = item.once && state.upgrades[item.id];
     const timberFull = item.id === 'timber' && state.integrity >= 6;
+    paintFill(ctx, x, y, 196, 238, 10, owned ? 'rgba(15,80,68,0.97)' : 'rgba(9,52,45,0.97)');
     rr(ctx, x, y, 196, 238, 10);
-    ctx.fillStyle = 'rgba(247,232,201,0.08)';
-    ctx.fill();
     ctx.strokeStyle = INK.panelEdge;
     ctx.lineWidth = 1.5;
+    ctx.stroke();
+    rr(ctx, x + 4, y + 4, 188, 230, 8);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(201,150,46,0.3)';
     ctx.stroke();
     text(ctx, String(i + 1), x + 98, y + 44, { font: `bold 26px ${SERIF}`, color: INK.ember, align: 'center' });
     ctx.save();
@@ -749,7 +969,23 @@ function drawShop(ctx, state) {
     ctx.font = `12px ${SANS}`;
     wrap(ctx, item.detail, x + 98, y + 128, 168, 17, { font: `12px ${SANS}`, color: '#CBB98F', align: 'center' });
     ctx.restore();
-    // The ware's emblem and its arithmetic, in the card's open middle.
+    // The ware's emblem and its arithmetic, in the card's open middle —
+    // each emblem sits on a struck medallion of torch-lit metal.
+    ctx.save();
+    const medal = ctx.createRadialGradient(x + 98, y + 163, 3, x + 98, y + 163, 36);
+    medal.addColorStop(0, 'rgba(255,205,110,0.32)');
+    medal.addColorStop(0.75, 'rgba(201,150,46,0.14)');
+    medal.addColorStop(1, 'rgba(201,150,46,0)');
+    ctx.fillStyle = medal;
+    ctx.beginPath();
+    ctx.arc(x + 98, y + 163, 36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(201,150,46,0.45)';
+    ctx.beginPath();
+    ctx.arc(x + 98, y + 163, 27, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
     if (item.id === 'gilded') drawTile(ctx, x + 81, y + 148, 34, 'Q', {});
     else if (item.id === 'slower') {
       ctx.save();
@@ -786,9 +1022,7 @@ function drawShop(ctx, state) {
     text(ctx, foot, x + 98, y + 216, { font: `bold 14px ${SANS}`, color: owned || timberFull ? INK.teal : INK.gold, align: 'center' });
   });
   const regs = regions(state, { screen: 'game' });
-  rr(ctx, regs.begin.x, regs.begin.y, regs.begin.w, regs.begin.h, 10);
-  ctx.fillStyle = INK.gold;
-  ctx.fill();
+  metalButton(ctx, regs.begin.x, regs.begin.y, regs.begin.w, regs.begin.h, 10, INK.gold, '#7A4A12');
   text(ctx, `BEGIN NIGHT ${state.night + 1}`, 640, regs.begin.y + 36, { font: `bold 17px ${SANS}`, color: '#2A1E12', align: 'center' });
   text(ctx, 'click a card to buy · ENTER to march on', 640, 632, { font: `italic 12px ${SERIF}`, color: '#8FAE9F', align: 'center' });
   ctx.restore();
@@ -827,6 +1061,15 @@ function drawEnd(ctx, state, ui) {
     const x = 430 + (n - 1) * 70;
     const lit = n <= state.bestNight;
     ctx.save();
+    if (lit) {
+      const halo = ctx.createRadialGradient(x, 540, 4, x, 540, 34);
+      halo.addColorStop(0, 'rgba(255,150,60,0.4)');
+      halo.addColorStop(1, 'rgba(255,150,60,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, 540, 34, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.beginPath();
     ctx.arc(x, 540, 16, 0, Math.PI * 2);
     ctx.fillStyle = lit ? INK.ember : 'rgba(247,232,201,0.15)';
@@ -836,9 +1079,7 @@ function drawEnd(ctx, state, ui) {
   }
   text(ctx, won ? 'seven nights, seven torches — the valley sleeps safe' : `the gate fell on night ${state.night} — its torches burn for those who held`, 640, 596, { font: `italic 13px ${SERIF}`, color: '#CBB98F', align: 'center' });
   const regs = regions(state, ui);
-  rr(ctx, regs.playAgain.x, regs.playAgain.y, regs.playAgain.w, regs.playAgain.h, 10);
-  ctx.fillStyle = INK.gold;
-  ctx.fill();
+  metalButton(ctx, regs.playAgain.x, regs.playAgain.y, regs.playAgain.w, regs.playAgain.h, 10, INK.gold, '#7A4A12');
   text(ctx, 'PLAY AGAIN', 640, regs.playAgain.y + 33, { font: `bold 16px ${SANS}`, color: '#2A1E12', align: 'center' });
 }
 
@@ -852,6 +1093,7 @@ export function draw(ctx, state, ui) {
     ctx.restore();
     return;
   }
+  drawField(ctx);
   drawBanner(ctx, state);
   drawScene(ctx, state, ui);
   drawRoster(ctx, state);
